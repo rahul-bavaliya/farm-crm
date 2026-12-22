@@ -1,9 +1,6 @@
-import { lazy, Suspense } from "react";
 import { Link } from "react-router";
 import { area, day, type Farm, place, today, type User, useApi } from "../api";
 import { State } from "../ui";
-
-const Field3D = lazy(() => import("../Field3D"));
 
 export default function Home({ user, tour }: { user: User; tour: () => void }) {
   const farmer = user.role === "farmer";
@@ -18,15 +15,15 @@ export default function Home({ user, tour }: { user: User; tour: () => void }) {
   const has = farms.data.length > 0;
   return (
     <>
-      <section className="banner"><Suspense fallback={null}><Field3D className="backdrop" /></Suspense>
+      <section className="banner"><img src="/media/harvest.webp" alt="" />
         <div><h1>{farmer ? `Welcome, ${user.name}` : user.role === "sales" ? "Today" : "Overview"}</h1>
           <p>{farmer ? (has ? "Open a farm to see what to grow next and when." : "Start by finding your field on the map.") : "Farms, customers and work in one place."}</p>
-          <p className="row"><Link className="button primary" to="/map">{farmer && !has ? "Find my field" : "Open the map"}</Link>{farmer && <button onClick={tour}>Take the tour</button>}</p></div></section>
+          <p className="row"><Link className="button on-photo" to="/map">{farmer && !has ? "Find my field" : "Open the map"}</Link>{farmer && <button className="on-photo quiet" onClick={tour}>Take the tour</button>}</p></div></section>
       <div className="tiles">
-        <Link className="tilt" to={farmer ? "/map" : "/farms"}><b>{farms.data.length}</b> {farms.data.length === 1 ? "farm" : "farms"}</Link>
-        <Link className="tilt" to="/tasks"><b>{open.length}</b> open tasks</Link>
-        <Link className="tilt" to="/tasks"><b>{due.length}</b> due today or late</Link>
-        {deals.data && <Link className="tilt" to="/deals"><b>{deals.data.filter((d) => !["won", "lost"].includes(d.stage)).length}</b> open deals</Link>}
+        <Link to={farmer ? "/map" : "/farms"}><b>{farms.data.length}</b> {farms.data.length === 1 ? "farm" : "farms"}</Link>
+        <Link to="/tasks"><b>{open.length}</b> open tasks</Link>
+        <Link to="/tasks"><b>{due.length}</b> due today or late</Link>
+        {deals.data && <Link to="/deals"><b>{deals.data.filter((d) => !["won", "lost"].includes(d.stage)).length}</b> open deals</Link>}
       </div>
       {farmer && has && <><h2>My farms</h2><div className="crops">{farms.data.map((f) => (
         <article className="card tilt" key={f.id}><h3><Link to={`/farms/${f.id}`}>{f.name}</Link></h3><p className="muted">{place(f)}<br />{area(f.area_ha, f.country)}</p>
@@ -35,7 +32,7 @@ export default function Home({ user, tour }: { user: User; tour: () => void }) {
         {[["Before seeding", "See which crops had enough season in the last ten years, and when your soil is usually warm enough."],
           ["While it grows", "Know when to expect flowering and ripening, so you can plan scouting, custom work and holidays."],
           ["At harvest", "Book the combine and storage around the expected dates, and record your real ones."],
-          ["When you sell", "Compare a buyer's offer with the official average for your state or province."]].map(([t, d]) => <article key={t} className="card"><h3>{t}</h3><p>{d}</p></article>)}</div></section>}
+          ["When you sell", "Work out your break-even price, then compare a buyer's offer with it and with the official average."]].map(([t, d]) => <article key={t} className="card"><h3>{t}</h3><p>{d}</p></article>)}</div></section>}
       {!has && !farmer && <section className="card"><h3>Add the first farm</h3>
         <p>Open the <Link to="/map">map</Link> to see real fields across the US and Canada. Click one for its crops, soil, weather and water, and save the ones you work with.</p></section>}
       <div className="cols">

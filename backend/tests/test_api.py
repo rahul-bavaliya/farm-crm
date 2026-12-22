@@ -213,3 +213,20 @@ def test_planning_says_when_a_source_is_down(client_for):
     from fastapi.testclient import TestClient
     from main import app
     assert TestClient(app).get("/api/source-status").status_code == 200
+
+
+def test_profit_plans_are_private_and_saving_again_replaces(client_for):
+    admin, farmer = client_for("admin"), client_for("farmer")
+    farm = add_farm(farmer)
+    plan = {"year": 2027, "crop": "Canola", "area": 160, "area_unit": "ac", "yield_value": 40, "unit": "bu", "price": 15,
+            "currency": "CAD", "costs": {"seed": 70, "rent": 90}}
+    assert farmer.put(f"/api/farms/{farm}/budgets", json=plan).status_code == 200
+    assert farmer.put(f"/api/farms/{farm}/budgets", json=plan | {"costs": {"seed": 80}}).status_code == 200
+    rows = farmer.get(f"/api/farms/{farm}/budgets").json()
+    assert [(r["crop"], r["costs"]) for r in rows] == [("canola", {"seed": 80})]
+    assert admin.get(f"/api/farms/{farm}/budgets").json() == []
+    assert admin.delete(f"/api/farms/{farm}/budgets/{rows[0]['id']}").status_code == 404
+    assert len(farmer.get("/api/my-data").json()["budgets"]) == 1
+    for bad in ({"costs": {}}, {"costs": {"seed": -1}}, {"costs": {"magic": 1}}, {"yield_value": 0}):
+        assert farmer.put(f"/api/farms/{farm}/budgets", json=plan | bad).status_code == 422
+    assert farmer.delete(f"/api/farms/{farm}/budgets/{rows[0]['id']}").status_code == 200

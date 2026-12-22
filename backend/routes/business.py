@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, StringConstraints
 
 import auth
@@ -159,6 +160,47 @@ def delete_sale(farm_id: UUID, sale_id: UUID, user: User):
     return {"ok": True}
 
 
+# --- profit plans ---------------------------------------------------------------------------------------------
+
+CostName = Literal["seed", "fertilizer", "protection", "fuel", "machinery", "labour", "rent", "insurance", "drying", "interest", "other"]
+
+
+class Budget(BaseModel):
+    year: int = Field(ge=2000, le=2100)
+    crop: Crop
+    area: Amount
+    area_unit: Literal["ac", "ha"]
+    yield_value: Amount
+    unit: Literal["bu", "t", "lb", "cwt"]
+    price: Amount
+    currency: Literal["USD", "CAD"]
+    costs: dict[CostName, Annotated[float, Field(ge=0, lt=1e7, allow_inf_nan=False)]] = Field(min_length=1)
+
+
+@router.get("/farms/{farm_id}/budgets")
+def budgets(farm_id: UUID, user: User):
+    auth.get_farm(user, farm_id)
+    return db.all_rows("SELECT * FROM budgets WHERE farm_id=%s AND scope=%s ORDER BY year DESC, crop", (farm_id, auth.scope_of(user)))
+
+
+@router.put("/farms/{farm_id}/budgets")
+def save_budget(farm_id: UUID, body: Budget, user: User):
+    """One plan per crop and year: saving again replaces it."""
+    auth.get_farm(user, farm_id)
+    v = body.model_dump() | {"costs": Jsonb(body.costs), "farm_id": farm_id, "scope": auth.scope_of(user), "created_by": user["id"]}
+    changed = ", ".join(f"{k}=EXCLUDED.{k}" for k in ("area", "area_unit", "yield_value", "unit", "price", "currency", "costs"))
+    return db.one(f"INSERT INTO budgets ({', '.join(v)}) VALUES ({', '.join(['%s'] * len(v))}) "
+                  f"ON CONFLICT (farm_id, scope, year, crop) DO UPDATE SET {changed}, updated_at=now() RETURNING id", list(v.values()))
+
+
+@router.delete("/farms/{farm_id}/budgets/{budget_id}")
+def delete_budget(farm_id: UUID, budget_id: UUID, user: User):
+    auth.get_farm(user, farm_id)
+    if not db.run("DELETE FROM budgets WHERE id=%s AND farm_id=%s AND scope=%s", (budget_id, farm_id, auth.scope_of(user))):
+        raise HTTPException(404, "Plan not found")
+    return {"ok": True}
+
+
 # --- deals (staff) ---------------------------------------------------------------------------------------
 
 Stage = Literal["new", "talking", "quoted", "won", "lost"]
@@ -248,6 +290,6 @@ def my_data(user: User):
     out = {"account": db.one("SELECT email, name, role, created_at FROM users WHERE id=%s", mine), "farms": farms}
     for table in ("yield_records", "soil_tests", "crop_plans"):
         out[table] = db.all_rows(f"SELECT * FROM {table} WHERE entered_by=%s OR {linked}", (user["id"], user["id"]))
-    for table in ("contacts", "activities", "tasks", "crop_sales"):
+    for table in ("contacts", "activities", "tasks", "crop_sales", "budgets"):
         out[table] = db.all_rows(f"SELECT * FROM {table} WHERE scope=%s OR created_by=%s", (*scope, user["id"]))
     return out

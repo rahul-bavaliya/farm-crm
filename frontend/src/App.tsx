@@ -8,6 +8,7 @@ import Deals from "./pages/Deals";
 import FarmPage, { FieldPage } from "./pages/FarmPage";
 import Farms from "./pages/Farms";
 import Home from "./pages/Home";
+import ThemeSwitch from "./ThemeSwitch";
 import Landing from "./pages/Landing";
 import Trust from "./pages/Trust";
 import Users from "./pages/Users";
@@ -47,6 +48,7 @@ export default function App() {
           <option value="">Admin (you)</option><option value="sales">Sales team</option><option value="farmer">New farmer</option>
           {data.views.length > 0 && <optgroup label="One person">{data.views.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.role})</option>)}</optgroup>}
         </select></label>}
+        <ThemeSwitch />
         <span className="who">{user.name} <button className="link" onClick={() => api("/logout", "POST").finally(() => { setViewAs(""); reload(); })}>Sign out</button></span>
       </header>
       <main>

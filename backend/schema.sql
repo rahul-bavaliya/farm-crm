@@ -178,3 +178,21 @@ CREATE TABLE IF NOT EXISTS deals (
   created_at timestamptz NOT NULL DEFAULT now(),
   moved_at timestamptz NOT NULL DEFAULT now()
 );
+-- A farmer's own expected costs, yield and price. Private like sales. Costs are per acre or hectare, in area_unit.
+CREATE TABLE IF NOT EXISTS budgets (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  scope text NOT NULL,
+  farm_id uuid NOT NULL REFERENCES farms ON DELETE CASCADE,
+  year int NOT NULL,
+  crop text NOT NULL,
+  area double precision NOT NULL,
+  area_unit text NOT NULL,
+  yield_value double precision NOT NULL,
+  unit text NOT NULL,
+  price double precision NOT NULL,
+  currency text NOT NULL,
+  costs jsonb NOT NULL,
+  created_by uuid REFERENCES users ON DELETE SET NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (farm_id, scope, year, crop)
+);

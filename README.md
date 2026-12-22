@@ -29,6 +29,13 @@ published figure is shown as not checked, never estimated. "Crop life" turns the
 
 Prices are USDA Agricultural Prices and Statistics Canada table 32-10-0077-01, both free and without a key. Crop dates
 follow a farmer's sharing choice. Sales are private to the person who enters them. Staff have a shared deals board.
+The Profit tab works out margin and break-even from the farmer's own costs (`frontend/src/profit.ts`, tested with
+`npm test`). It has no default costs. Official prices convert between tonnes and bushels only for crops whose bushel
+weight the published tables agree on, so barley and oats are not converted. Saved plans are private to their author.
+
+The look follows the device's light or dark setting until someone picks one. Photos, film and birdsong in
+`frontend/public/media` are from Wikimedia Commons; `/#/credits` lists every author and licence, so update it with any change.
+
 `/#/trust` tells anyone, signed in or not, where the data comes from, how it is used and who can see what.
 
 ## Deploy on Vercel

@@ -50,7 +50,7 @@ export default function Trust({ user }: { user?: User }) {
         <thead><tr><th>What</th><th>You</th><th>Sales team</th><th>Site admin</th></tr></thead>
         <tbody>
           <tr><td>Your farms, yields, soil tests and crop dates</td><td>Yes</td><td>Only if you turn sharing on for that farm</td><td>Yes</td></tr>
-          <tr><td>Your sales, contacts, notes and tasks</td><td>Yes</td><td>No</td><td>Not shown, even when viewing the site as you</td></tr>
+          <tr><td>Your sales, profit plans, contacts, notes and tasks</td><td>Yes</td><td>No</td><td>Not shown, even when viewing the site as you</td></tr>
           <tr><td>Your password</td><td>Only you know it</td><td>No</td><td>No. Only a scrambled form is stored</td></tr>
         </tbody></table>
         <p className="note">Whoever runs the site also runs its database, so use an account from people you know.</p></div>

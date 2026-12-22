@@ -1,3 +1,4 @@
+import { useDark } from "../theme";
 import * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, Map as GlMap, MapGeoJSONFeature } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -65,27 +66,36 @@ export default function MapPage({ user }: { user: User }) {
   const live = useRef({ drawing, shown });
   live.current = { drawing, shown };
 
+  const dark = useDark();
+  // Changing the theme builds a new map, which opens where the last one was.
+  const view = useRef<{ center: [number, number]; zoom: number; pitch: number; bearing: number } | null>(null);
   useEffect(() => {
-    const m = new maplibregl.Map({ container: box.current!, style: "https://tiles.openfreemap.org/styles/liberty", center: [-98, 47], zoom: 3.2 });
+    const m = new maplibregl.Map({ container: box.current!, style: `https://tiles.openfreemap.org/styles/${dark ? "dark" : "liberty"}`, center: [-98, 47], zoom: 3.2, ...view.current });
     map.current = m;
     m.addControl(new maplibregl.NavigationControl(), "top-right");
     m.addControl(new maplibregl.GeolocateControl({}), "top-right");
     m.addControl(new maplibregl.ScaleControl({ unit: "metric" }));
+    let started = false;
     const start = () => {
       if (m.getSource("farms")) return;
+      started = true;
       for (const id of ["public", "farms", "points", "draft"]) m.addSource(id, { type: "geojson", data: EMPTY });
+      // Place names stay readable on top of the crop colours.
+      const symbols = m.getStyle().layers.filter((l) => l.type === "symbol");
+      const names = symbols[0]?.id;
+      if (dark) for (const l of symbols) for (const [k, v] of [["text-color", "#f4f7f4"], ["text-halo-color", "#10160f"], ["text-halo-width", 1.6], ["text-halo-blur", 0]] as const) m.setPaintProperty(l.id, k, v);
       for (const c of CROP_MAPS) {
         m.addSource(c.id, { type: "raster", tiles: [c.url], tileSize: 512, bounds: c.bounds as [number, number, number, number], minzoom: c.minzoom, maxzoom: 15, attribution: c.credit });
         // Strong from far away, faint once field lines show on top.
-        m.addLayer({ id: c.id, type: "raster", source: c.id, paint: { "raster-opacity": ["interpolate", ["linear"], ["zoom"], 11, 0.75, 13, 0.4], "raster-resampling": "nearest" } });
+        m.addLayer({ id: c.id, type: "raster", source: c.id, paint: { "raster-opacity": ["interpolate", ["linear"], ["zoom"], 11, 0.75, 13, 0.4], "raster-resampling": "nearest" } }, names);
       }
       m.addLayer({ id: "public-fill", type: "fill", source: "public", paint: { "fill-color": "#ffffff", "fill-opacity": 0.05 } });
-      m.addLayer({ id: "public-line", type: "line", source: "public", paint: { "line-color": "#3b2a00", "line-width": 1.4 } });
+      m.addLayer({ id: "public-line", type: "line", source: "public", paint: { "line-color": dark ? "#f3e3b0" : "#3b2a00", "line-width": 1.4 } });
       if (m.getStyle().glyphs) m.addLayer({ id: "public-label", type: "symbol", source: "public", minzoom: 13,
         layout: { "text-field": ["get", "_text"], "text-font": ["Noto Sans Regular"], "text-size": 12, "text-max-width": 8 },
         paint: { "text-color": "#1c221d", "text-halo-color": "#ffffff", "text-halo-width": 1.6 } });
       m.addLayer({ id: "farms-fill", type: "fill", source: "farms", paint: { "fill-color": "#285c3c", "fill-opacity": 0.3 } });
-      m.addLayer({ id: "farms-line", type: "line", source: "farms", paint: { "line-color": "#17402a", "line-width": 2.5 } });
+      m.addLayer({ id: "farms-line", type: "line", source: "farms", paint: { "line-color": dark ? "#86d3a5" : "#17402a", "line-width": 2.5 } });
       m.addLayer({ id: "farms-dot", type: "circle", source: "points", maxzoom: 11, paint: { "circle-color": "#285c3c", "circle-radius": 7, "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
       m.addLayer({ id: "draft-fill", type: "fill", source: "draft", filter: ["==", "$type", "Polygon"], paint: { "fill-color": "#257de0", "fill-opacity": 0.2 } });
       m.addLayer({ id: "draft-line", type: "line", source: "draft", paint: { "line-color": "#1757ac", "line-width": 2 } });
@@ -97,7 +107,7 @@ export default function MapPage({ user }: { user: User }) {
       if (!m.isStyleLoaded() && !m.getSource("farms")) {
         // The street map is only a background. Farms must still show without it.
         setBaseError("The background map could not be loaded. Boundaries still work.");
-        m.setStyle({ version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#eef0ea" } }] });
+        m.setStyle({ version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": dark ? "#10160f" : "#eef0ea" } }] });
         m.once("styledata", start);
       } else console.warn(e.error);
     });
@@ -113,18 +123,22 @@ export default function MapPage({ user }: { user: User }) {
         setPicked(layer ? { layer, id: String(hit.properties[layer.id_field]), label: landLabel(hit.properties[layer.label_field]) } : null);
       }
     });
-    return () => { map.current = null; m.remove(); };
-  }, [go]);
+    return () => {
+      const c = m.getCenter();
+      if (started) view.current = { center: [c.lng, c.lat], zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() };
+      map.current = null; setReady(false); m.remove();
+    };
+  }, [go, dark]);
 
   useEffect(() => {
     if (!ready || !farms.data || !map.current) return;
     (map.current.getSource("farms") as GeoJSONSource).setData(farmFeatures(farms.data));
     (map.current.getSource("points") as GeoJSONSource).setData(farmPoints(farms.data));
-    if (at) {
+    if (at && !view.current) {
       const [lon, lat] = at.split(",").map(Number);
       if (Number.isFinite(lon) && Number.isFinite(lat)) return void map.current.jumpTo({ center: [lon, lat], zoom: 14 });
     }
-    if (!farms.data.length) return;
+    if (!farms.data.length || view.current) return;
     const b = new maplibregl.LngLatBounds();
     farms.data.forEach((f) => b.extend([f.lon, f.lat]));
     map.current.fitBounds(b, { padding: 80, maxZoom: 12, animate: false });

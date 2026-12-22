@@ -4,15 +4,17 @@ import { api, area, day, type FarmDetail, type PublicField, place, type Section,
 import { Bars } from "../charts";
 import { act, Field, Form, NA, Provenance, SectionCard, State, Table } from "../ui";
 import Crm from "./Crm";
+import Profit from "./Profit";
 import { CropLife, MyCrops, WhatToGrow } from "./Planner";
 
-const PUBLIC: [string, string][] = [["overview", "Overview"], ["grow", "What to grow"], ["life", "Crop life"], ["crops", "Past crops"], ["yields", "Yields"], ["soil", "Soil"], ["weather", "Weather"], ["water", "Water"], ["analysis", "Analysis"]];
-const SAVED: [string, string][] = [...PUBLIC.slice(0, 3), ["mine", "My crops and sales"], ...PUBLIC.slice(3), ["work", "Contacts and work"]];
+const PUBLIC: [string, string][] = [["overview", "Overview"], ["grow", "What to grow"], ["life", "Crop life"], ["profit", "Profit"], ["crops", "Past crops"], ["yields", "Yields"], ["soil", "Soil"], ["weather", "Weather"], ["water", "Water"], ["analysis", "Analysis"]];
+const SAVED: [string, string][] = [...PUBLIC.slice(0, 4), ["mine", "My records"], ...PUBLIC.slice(4), ["work", "Work"]];
 
 /** What each kind of information is good for, in plain words. */
 const WHY: Record<string, string> = {
   grow: "Use this in winter, when you order seed. It shows which crops had enough season here and when to put them in.",
   life: "Use this to plan scouting, custom work, the combine and storage around the dates each stage is expected.",
+  profit: "See the lowest price you can accept, and which crop leaves the most after your own costs.",
   mine: "Keep your real seeding, harvest and sale records in one place, so next year's plan starts from facts.",
   crops: "Past crops show how long a disease or weed has had the same host. A break usually helps.",
   yields: "Your own yields next to the area average show whether a poor year was the weather or the field.",
@@ -32,7 +34,7 @@ function Tabs({ tabs, tab, setTab }: { tabs: [string, string][]; tab: string; se
 function useTab(tabs: [string, string][]) {
   const [q, setQ] = useSearchParams();
   const tab = tabs.some(([k]) => k === q.get("tab")) ? q.get("tab")! : "overview";
-  return { tab, crop: q.get("crop"), setTab: (t: string) => setQ({ tab: t }, { replace: true }), setCrop: (crop: string) => setQ({ tab: "life", crop }, { replace: tab === "life" }) };
+  return { tab, crop: q.get("crop"), setTab: (t: string) => setQ({ tab: t }, { replace: true }), setCrop: (crop: string, to = "life") => setQ({ tab: to, crop }, { replace: tab === to }) };
 }
 
 export default function FarmPage({ user }: { user: User }) {
@@ -46,9 +48,10 @@ export default function FarmPage({ user }: { user: User }) {
       <p className="muted">{place(farm)} · {area(farm.area_ha, farm.country)} inside the boundary</p>
       <Tabs tabs={SAVED} tab={tab} setTab={setTab} />
       {tab === "overview" && <Overview farm={farm} user={user} reload={reload} />}
-      {tab === "grow" && <WhatToGrow base={`/farms/${farm.id}`} onPick={setCrop} />}
+      {tab === "grow" && <WhatToGrow base={`/farms/${farm.id}`} onPick={(c) => setCrop(c)} />}
       {tab === "life" && <CropLife base={`/farms/${farm.id}`} crop={crop ?? DEFAULT_CROP[farm.country]} setCrop={setCrop} country={farm.country} />}
-      {tab === "mine" && <MyCrops farmId={farm.id} country={farm.country} areaHa={farm.area_ha} onPick={setCrop} />}
+      {tab === "profit" && <Profit base={`/farms/${farm.id}`} farmId={farm.id} country={farm.country} areaHa={farm.area_ha} crop={crop ?? DEFAULT_CROP[farm.country]} setCrop={(c) => setCrop(c, "profit")} />}
+      {tab === "mine" && <MyCrops farmId={farm.id} country={farm.country} areaHa={farm.area_ha} onPick={(c) => setCrop(c)} />}
       {tab === "crops" && <Facts base={`/farms/${farm.id}`} kind="crops" />}
       {tab === "yields" && <><Records farm={farm} what="yields" /><Facts base={`/farms/${farm.id}`} kind="yields" /></>}
       {tab === "soil" && <><Records farm={farm} what="soil-tests" /><Facts base={`/farms/${farm.id}`} kind="soil" /></>}
@@ -89,8 +92,9 @@ export function FieldPage({ user }: { user: User }) {
                   <Field label="Farm name"><input name="name" required /></Field></Form></>}
           </section></div></div>
         <Facts base={base} kind="crops" /></>}
-      {tab === "grow" && <WhatToGrow base={base} onPick={setCrop} />}
+      {tab === "grow" && <WhatToGrow base={base} onPick={(c) => setCrop(c)} />}
       {tab === "life" && <CropLife base={base} crop={crop ?? DEFAULT_CROP[field.country]} setCrop={setCrop} country={field.country} />}
+      {tab === "profit" && <Profit base={base} country={field.country} areaHa={field.area_ha} crop={crop ?? DEFAULT_CROP[field.country]} setCrop={(c) => setCrop(c, "profit")} />}
       {tab === "crops" && <Facts base={base} kind="crops" />}
       {tab === "yields" && <><section className="card"><h3>This field's own yield</h3><p><NA />. No public source publishes yields for a single field. Save it as a farm to add records.</p></section><Facts base={base} kind="yields" /></>}
       {tab === "soil" && <Facts base={base} kind="soil" />}

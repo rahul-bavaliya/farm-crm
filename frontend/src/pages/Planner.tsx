@@ -5,17 +5,17 @@ import type { Moment } from "../Field3D";
 import { act, Field, Form, NA, Provenance, State, Table } from "../ui";
 
 const Field3D = lazy(() => import("../Field3D"));
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const short = (iso: string | null | undefined) => (iso ? new Date(iso + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
 const span = (a?: string | null, b?: string | null) => (!a ? <NA /> : !b || a === b ? short(a) : `${short(a)} to ${short(b)}`);
 const VERDICT = { good: ["✓", "Good fit"], check: ["!", "Worth checking"], risk: ["✕", "Risky here"] } as const;
 const MARK = { good: "✓", check: "!", risk: "✕" } as const;
 type Price = { unit: string; place: string; points: [string, number][] };
-type Prices = { prices: Record<string, Price>; source: string; url: string; retrieved_at: string };
+export type Prices = { prices: Record<string, Price>; source: string; url: string; retrieved_at: string };
 
 export const priceOf = (p: Prices | undefined, crop: string): Price | undefined =>
   p?.prices[crop] ?? (["spring wheat", "winter wheat"].includes(crop) ? p?.prices.wheat : undefined);
-const month = (ym: string) => new Date(ym + "-15T12:00").toLocaleDateString(undefined, { month: "short", year: "numeric" });
+export const month = (ym: string) => new Date(ym + "-15T12:00").toLocaleDateString(undefined, { month: "short", year: "numeric" });
 
 /** The newest price, and the change from the same month a year before when both are published. */
 export function PriceLine({ p }: { p?: Price }) {
@@ -74,7 +74,7 @@ export function WhatToGrow({ base, onPick }: { base: string; onPick: (crop: stri
   );
 }
 
-const ALL = ["barley", "canola", "chickpeas", "corn", "cotton", "dry beans", "durum wheat", "flax", "lentils", "mustard", "oats", "peas", "rice", "sorghum", "soybeans", "spring wheat", "sugarbeets", "sunflower", "winter wheat"];
+export const ALL = ["barley", "canola", "chickpeas", "corn", "cotton", "dry beans", "durum wheat", "flax", "lentils", "mustard", "oats", "peas", "rice", "sorghum", "soybeans", "spring wheat", "sugarbeets", "sunflower", "winter wheat"];
 
 /** One crop from seeding to sale. With a farm, real dates and sales can be recorded. */
 export function CropLife({ base, crop, setCrop, country }: { base: string; crop: string; setCrop: (c: string) => void; country: string }) {
