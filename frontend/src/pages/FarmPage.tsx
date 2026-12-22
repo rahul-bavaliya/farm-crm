@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
-import { api, area, day, type FarmDetail, place, type Section, type User, useApi } from "../api";
+import { Link, useNavigate, useParams } from "react-router";
+import { api, area, day, type FarmDetail, type PublicField, place, type Section, type User, useApi } from "../api";
 import { Bars } from "../charts";
 import { act, Field, Form, NA, Provenance, SectionCard, State, Table } from "../ui";
 import Crm from "./Crm";
@@ -18,18 +18,57 @@ export default function FarmPage({ user }: { user: User }) {
       <p className="muted">{place(farm)} · {area(farm.area_ha, farm.country)} inside the boundary</p>
       <div className="tabs" role="tablist">{TABS.map((t) => <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>{t}</button>)}</div>
       {tab === "Overview" && <Overview farm={farm} user={user} reload={reload} />}
-      {tab === "Crops" && <Facts farm={farm} kind="crops" />}
-      {tab === "Yields" && <><Records farm={farm} what="yields" /><Facts farm={farm} kind="yields" /></>}
-      {tab === "Soil" && <><Records farm={farm} what="soil-tests" /><Facts farm={farm} kind="soil" /></>}
-      {tab === "Weather" && <Facts farm={farm} kind="weather" />}
-      {tab === "Water" && <><Facts farm={farm} kind="water" /><Facts farm={farm} kind="drought" /></>}
-      {tab === "Analysis" && <Analysis farm={farm} />}
+      {tab === "Crops" && <Facts base={`/farms/${farm.id}`} kind="crops" />}
+      {tab === "Yields" && <><Records farm={farm} what="yields" /><Facts base={`/farms/${farm.id}`} kind="yields" /></>}
+      {tab === "Soil" && <><Records farm={farm} what="soil-tests" /><Facts base={`/farms/${farm.id}`} kind="soil" /></>}
+      {tab === "Weather" && <Facts base={`/farms/${farm.id}`} kind="weather" />}
+      {tab === "Water" && <><Facts base={`/farms/${farm.id}`} kind="water" /><Facts base={`/farms/${farm.id}`} kind="drought" /></>}
+      {tab === "Analysis" && <Analysis base={`/farms/${farm.id}`} records />}
       {tab === "Contacts and work" && (["contacts", "tasks", "activity"] as const).map((k) => <Crm key={k} kind={k} user={user} farmId={farm.id} />)}
     </>
   );
 }
 
-function Outline({ farm }: { farm: FarmDetail }) {
+/** Everything public about a field or parcel, before anyone saves it. */
+export function FieldPage({ user }: { user: User }) {
+  const { layer = "", fid = "" } = useParams();
+  const go = useNavigate();
+  const base = `/public/${layer}/${encodeURIComponent(fid)}`;
+  const { data: field, error } = useApi<PublicField>(base);
+  const [tab, setTab] = useState("Overview");
+  if (!field) return <State error={error} loading={!error} />;
+  const staff = user.role !== "farmer";
+  return (
+    <>
+      <h1>{field.name}</h1>
+      <p className="muted">{place(field)} · {area(field.area_ha, field.country)} inside the boundary · <Link to={`/map?at=${field.lon.toFixed(5)},${field.lat.toFixed(5)}`}>Show on the map</Link></p>
+      <div className="tabs" role="tablist">{["Overview", "Crops", "Yields", "Soil", "Weather", "Water", "Analysis"].map((t) => <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>{t}</button>)}</div>
+      {tab === "Overview" && <><div className="cols">
+        <section className="card"><h3>Boundary</h3><Outline farm={field} /><p className="note">{field.boundary_note}</p>
+          <Provenance source={field.boundary_source} url={field.boundary_url} asOf={field.boundary_as_of} retrieved={field.boundary_retrieved_at} /></section>
+        <div>
+          {staff && <section className="card"><h3>Owner of record</h3>
+            {field.owner_name ? <><p><strong>{field.owner_name}</strong><br />{field.owner_address ?? <NA />}</p>
+              <Provenance source={field.boundary_source} url={field.boundary_url} asOf={field.boundary_as_of} retrieved={field.boundary_retrieved_at} /></>
+              : <p><NA />. This boundary's source does not publish an owner.</p>}</section>}
+          <section className="card"><h3>{field.saved_id ? "Saved as a farm" : "Work with this farm"}</h3>
+            {field.saved_id ? <Link className="button" to={`/farms/${field.saved_id}`}>Open the farm</Link>
+              : <><p className="note">Save it to add contacts, notes, visits, tasks, yield records and soil tests.</p>
+                <Form button="Save as a farm" onSubmit={async (v) => { const f = await api("/farms/from-source", "POST", { layer, feature_id: fid, name: v.name }); go(`/farms/${f.id}`); }}>
+                  <Field label="Farm name"><input name="name" required /></Field></Form></>}
+          </section></div></div>
+        <Facts base={base} kind="crops" /></>}
+      {tab === "Crops" && <Facts base={base} kind="crops" />}
+      {tab === "Yields" && <><section className="card"><h3>This field's own yield</h3><p><NA />. No public source publishes yields for a single field. Save it as a farm to add records.</p></section><Facts base={base} kind="yields" /></>}
+      {tab === "Soil" && <Facts base={base} kind="soil" />}
+      {tab === "Weather" && <Facts base={base} kind="weather" />}
+      {tab === "Water" && <><Facts base={base} kind="water" /><Facts base={base} kind="drought" /></>}
+      {tab === "Analysis" && <Analysis base={base} />}
+    </>
+  );
+}
+
+function Outline({ farm }: { farm: Pick<FarmDetail, "geometry" | "lat"> }) {
   const polys = farm.geometry.type === "Polygon" ? [farm.geometry.coordinates] : farm.geometry.coordinates;
   const pts = polys.flat(2) as number[][];
   const k = Math.cos((farm.lat * Math.PI) / 180);
@@ -76,8 +115,8 @@ function Overview({ farm, user, reload }: { farm: FarmDetail; user: User; reload
   );
 }
 
-function Facts({ farm, kind }: { farm: FarmDetail; kind: string }) {
-  const { data, error } = useApi<Section[]>(`/farms/${farm.id}/facts/${kind}`);
+function Facts({ base, kind }: { base: string; kind: string }) {
+  const { data, error } = useApi<Section[]>(`${base}/facts/${kind}`);
   if (!data) return error ? <State error={error} /> : <p className="muted">Asking the official source. This can take up to a minute the first time.</p>;
   return <>{data.map((s) => <SectionCard key={s.id} s={s}>{s.id === "weather-history" && <Rain months={s.data.months} />}</SectionCard>)}</>;
 }
@@ -140,10 +179,10 @@ function Records({ farm, what }: { farm: FarmDetail; what: "yields" | "soil-test
   );
 }
 
-function Analysis({ farm }: { farm: FarmDetail }) {
-  const rotation = useApi<any>(`/farms/${farm.id}/analysis/rotation`);
-  const drought = useApi<any>(`/farms/${farm.id}/analysis/drought`);
-  const yields = useApi<any>(`/farms/${farm.id}/analysis/yield`);
+function Analysis({ base, records }: { base: string; records?: boolean }) {
+  const rotation = useApi<any>(`${base}/analysis/rotation`);
+  const drought = useApi<any>(`${base}/analysis/drought`);
+  const yields = useApi<any>(records ? `${base}/analysis/yield` : null);
   const card = (title: string, q: { data?: any; error?: string }, body: (d: any) => React.ReactNode) => (
     <section className="card"><h3>{title}</h3>
       {!q.data ? (q.error ? <State error={q.error} /> : <p className="muted">Asking the official source…</p>)
@@ -159,7 +198,7 @@ function Analysis({ farm }: { farm: FarmDetail }) {
       {card("Drought", drought, (d) => <>
         <Bars title="Moderate drought or worse" unit={`${d.period} per year`} bars={d.years.map((y: any) => ({ label: String(y.year), value: y.moderate, tip: `${y.year}: ${y.moderate} of ${y.periods} ${d.period}` }))} />
         <Table columns={["Year", `${d.period} on record`, "Moderate or worse", "Severe or worse"]} rows={[...d.years].reverse().map((y: any) => [y.year, y.periods, y.moderate, y.severe])} /></>)}
-      {card("Yield against the area average", yields, (d) => <>
+      {records && card("Yield against the area average", yields, (d) => <>
         <p className="note">{d.note}</p>
         <Table columns={["Year", "Crop", "This farm", d.area_label, "Difference"]} rows={d.rows.map((r: any) => [r.year, `${r.crop} (official: ${r.official_crop})`, `${r.farm} ${r.unit}`, `${r.area} ${r.unit}`, r.difference === null ? null : `${r.difference > 0 ? "+" : ""}${(r.difference * 100).toFixed(1)}%`])} />
         {d.unmatched.length > 0 && <p className="note">No matching official average for: {d.unmatched.join(", ")}.</p>}</>)}

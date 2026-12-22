@@ -51,3 +51,7 @@ td select { width: auto !important; }
 .mapwrap { display: grid; grid-template-columns: 340px 1fr; height: calc(100vh - 57px); } .mapwrap aside { overflow-y: auto; padding: 1rem; border-right: 1px solid var(--line); } .map { min-height: 0; color: #1c221d; }
 @media (max-width: 760px) { .mapwrap { grid-template-columns: 1fr; height: auto; } .map { height: 65vh; order: -1; } .mapwrap aside { border: 0; } }
 @media (max-width: 640px) { nav { order: 3; flex-basis: 100%; } header .who { margin-left: auto; } }
+.button.primary { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+.legend, .years { list-style: none; padding: 0; margin: 0 0 .5rem; } .legend { display: grid; grid-template-columns: 1fr 1fr; font-size: .9rem; } .legend i { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--muted); margin-right: .4rem; vertical-align: -2px; }
+.viewing { margin: 0; padding: .5rem 1rem; background: #ffe9a8; color: #2b2200; text-align: center; }
+.view-as { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; } .view-as select { width: auto; max-width: 12rem; }

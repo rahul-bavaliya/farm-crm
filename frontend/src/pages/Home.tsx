@@ -20,7 +20,7 @@ export default function Home({ user }: { user: User }) {
         <Link to="/tasks"><b>{due.length}</b> due today or late</Link>
       </div>
       {!farms.data.length && <section className="card"><h3>Add {farmer ? "your" : "the first"} farm</h3>
-        <p>Open the <Link to="/map">map</Link>, zoom in and pick a public field or parcel, or draw the boundary yourself.</p></section>}
+        <p>Open the <Link to="/map">map</Link> to see real fields across the US and Canada. Click one for its crops, soil, weather and water, and save the ones you work with.</p></section>}
       {farmer && farms.data.map((f) => (
         <Link className="card row" key={f.id} to={`/farms/${f.id}`}><strong>{f.name}</strong><span>{area(f.area_ha, f.country)}</span><span className="muted">{place(f)}</span></Link>
       ))}

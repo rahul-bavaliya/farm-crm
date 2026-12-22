@@ -16,7 +16,7 @@ def clean_db():
     if not TEST_DB:
         pytest.skip("TEST_DATABASE_URL is not set")
     import db
-    db.run("TRUNCATE users, farms, login_failures CASCADE")
+    db.run("TRUNCATE users, farms, login_failures, public_places CASCADE")
 
 
 @pytest.fixture

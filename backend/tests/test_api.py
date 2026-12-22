@@ -112,3 +112,42 @@ def test_login_locks_after_ten_failures(client_for):
     c = TestClient(app)
     codes = [c.post("/api/login", json={"email": "admin@example.com", "password": "wrong"}).status_code for _ in range(11)]
     assert codes == [401] * 10 + [429]
+
+
+def test_public_field_needs_no_saving_and_hides_owner_from_farmers(client_for, monkeypatch):
+    from sources import parcels
+    monkeypatch.setattr(parcels, "fetch", lambda method, url, **kw: {"features": [{"geometry": SQUARE, "properties": {
+        "PARCELID": "7", "OwnerName": "A PERSON", "TaxYear": 2026}}]})
+    admin, farmer = client_for("admin"), client_for("farmer")
+    seen = admin.get("/api/public/mt-parcels/7").json()
+    assert (seen["owner_name"], seen["boundary_as_of"], seen["saved_id"]) == ("A PERSON", "2026", None)
+    assert farmer.get("/api/public/mt-parcels/7").json()["owner_name"] is None
+    assert admin.get("/api/farms").json() == []
+    assert admin.get("/api/public/mt-parcels/7/facts/soil").json()[0]["status"] == "error"
+    saved = admin.post("/api/farms/from-source", json={"layer": "mt-parcels", "feature_id": "7", "name": "Home"}).json()
+    assert admin.get("/api/public/mt-parcels/7").json()["saved_id"] == saved["id"]
+    assert admin.get("/api/public/nope/7").status_code == 404
+
+
+def test_admin_can_look_at_other_views_without_changing_anything(client_for):
+    admin, sales, farmer = client_for("admin"), client_for("sales"), client_for("farmer")
+    farmer_id = farmer.get("/api/session").json()["user"]["id"]
+    farmer.post("/api/farms/drawn", json={"name": "Mine", "geometry": SQUARE, "country": "US", "method": "drawn"})
+    farmer.post("/api/tasks", json={"kind": "task", "title": "Private task"})
+    admin.post("/api/tasks", json={"kind": "task", "title": "Staff task"})
+
+    as_farmer, as_sales = {"X-View-As": farmer_id}, {"X-View-As": "sales"}
+    seen = admin.get("/api/session", headers=as_farmer).json()
+    assert (seen["user"]["role"], seen["viewing"]) == ("farmer", farmer_id)
+    assert len(admin.get("/api/farms", headers=as_farmer).json()) == 1
+    assert admin.get("/api/farms", headers=as_sales).json() == []
+    assert admin.get("/api/tasks", headers=as_farmer).json() == []
+    assert len(admin.get("/api/tasks", headers=as_sales).json()) == 1
+    assert admin.get("/api/users", headers=as_sales).status_code == 403
+    assert admin.post("/api/tasks", json={"kind": "task", "title": "No"}, headers=as_sales).status_code == 403
+    assert admin.get("/api/farms", headers={"X-View-As": "someone"}).status_code == 409
+    assert admin.get("/api/session", headers={"X-View-As": "someone"}).json()["viewing"] is None
+
+    assert sales.get("/api/farms", headers=as_farmer).status_code == 403
+    mine = sales.get("/api/session", headers=as_farmer).json()
+    assert (mine["user"]["role"], mine["views"], mine["viewing"]) == ("sales", None, None)

@@ -129,3 +129,22 @@ def test_import_rejects_instead_of_guessing():
 def test_soil_row_without_results_is_rejected():
     out = imports.parse("sampled_on,lab,ph\n2025-04-30,A&L,6.5\n2025-04-30,A&L,\n", imports.SOIL_COLUMNS, imports.soil_row)
     assert len(out["rows"]) == 1 and out["errors"][0]["line"] == 3
+
+
+def test_county_comes_from_the_usda_field_and_survives_a_broken_fcc(monkeypatch):
+    answers(monkeypatch, us, {"features": [{"attributes": {"statefips": "19", "cntyfips": "169", "cnty": "Story"}}]})
+    assert us.county_of(42.0, -93.6) == {"fips": "19169", "name": "Story", "state": "IA"}
+
+    asked = []
+
+    def broken(url, kw):
+        asked.append(url)
+        if "fcc.gov" in url:
+            raise us.SourceError("down")
+        return {"features": []}
+    answers(monkeypatch, us, broken)
+    monkeypatch.setattr(us, "_fcc_down_until", 0.0)
+    with pytest.raises(us.SourceError):
+        us.county_of(42.0, -93.6)
+    assert us.county_of(42.0, -93.6) is None
+    assert sum("fcc.gov" in u for u in asked) == 1

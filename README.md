@@ -1,6 +1,6 @@
 # Farm CRM
 
-Farms across the US and Canada on one map, with crop history, soil, weather, water, drought, farm records and
+Fields across the US and Canada on one map, with crop history, soil, weather, water, drought, farm records and
 follow-up work. Every outside value shows its source and date. Where there is no real value, the app says "Not available".
 
 - `frontend/`: React and MapLibre, built with Vite
@@ -16,6 +16,9 @@ follow-up work. Every outside value shows its source and date. Where there is no
 | Owner names on the public map | Yes | Yes | No |
 | Contacts, notes, visits, tasks | Shared with sales | Shared with admin | Private to them |
 | Accounts, linking a farmer to a farm | Yes | No | No |
+| Seeing the site as another role or person | Yes, without making changes | No | No |
+
+An admin looking at a farmer's view sees that farmer's farms, but never their private contacts, notes and tasks.
 
 ## Deploy on Vercel
 
@@ -42,7 +45,8 @@ point it at real data. `uv run python scripts/check_sources.py` asks every publi
 
 | | United States | Canada |
 |---|---|---|
-| Boundaries | USDA field shapes; Montana and Wisconsin tax parcels | ParcelMap BC; elsewhere draw or upload |
+| Crop map | USDA Cropland Data Layer 2025 | AAFC Annual Crop Inventory 2025 |
+| Boundaries | USDA field shapes; Montana and Wisconsin tax parcels | Quarter sections in Alberta, Saskatchewan and Manitoba; ParcelMap BC; elsewhere draw or upload |
 | Owner of record | Montana, Wisconsin | Not published for free |
 | Crop by year | USDA Crop Sequence Boundaries, 2018 to 2025 | AAFC Annual Crop Inventory, 2011 to 2025 |
 | Average yields | USDA NASS, by county (free key) | Statistics Canada, by province |
@@ -50,6 +54,13 @@ point it at real data. `uv run python scripts/check_sources.py` asks every publi
 | Weather | NASA POWER, National Weather Service | NASA POWER, Environment Canada stations |
 | Wells | USGS | Saskatchewan; BC and Alberta by link only |
 | Drought | US Drought Monitor, by county | Canadian Drought Monitor |
+
+Nothing has to be saved first. Zoom in, click a field or quarter section, and its page asks the official sources.
+Saving it as a farm adds contacts, notes, tasks and records. A quarter section is a legal land unit of about 160 acres,
+not a farm or proof of ownership.
+
+The Saskatchewan shapes come from a provincial heritage-screening service and the Manitoba ones from a Ducks Unlimited
+Canada service. Both are public to read, but neither states reuse terms, so ask them before republishing the shapes.
 
 **A farm's own yield is not public anywhere.** It appears only when someone imports it, and is never filled in from an
 average. Crop maps are satellite classifications and can be wrong for one field. Owner names are public tax records:

@@ -61,10 +61,18 @@ def create_user(body: Register, role: str) -> dict:
 def session(request: Request):
     needs_setup = not db.one("SELECT 1 AS x FROM users LIMIT 1")
     try:
-        user = auth.current_user(request)
+        user = auth.signed_in_user(request)
     except HTTPException:
         user = None
-    return {"user": user, "needs_setup": needs_setup, "signup_open": signup_open()}
+    views = viewing = None
+    if user and user["role"] == "admin":
+        views = db.all_rows("SELECT id, name, role FROM users WHERE active AND role<>'admin' ORDER BY role, name")
+        if target := request.headers.get(auth.VIEW_HEADER):
+            try:
+                user, viewing = auth.viewed_user(target), target
+            except HTTPException:
+                pass  # The person was removed or blocked, so fall back to the admin's own view.
+    return {"user": user, "views": views, "viewing": viewing, "needs_setup": needs_setup, "signup_open": signup_open()}
 
 
 @router.post("/setup")

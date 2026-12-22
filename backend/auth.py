@@ -63,7 +63,7 @@ def same_origin(request: Request) -> None:
             raise HTTPException(403, "Request came from another site")
 
 
-def current_user(request: Request) -> dict:
+def signed_in_user(request: Request) -> dict:
     token = request.cookies.get(COOKIE)
     user = token and db.one(
         "SELECT u.id, u.email, u.name, u.role FROM sessions s JOIN users u ON u.id=s.user_id "
@@ -71,6 +71,35 @@ def current_user(request: Request) -> dict:
     if not user:
         raise HTTPException(401, "Please sign in")
     return user
+
+
+VIEW_HEADER = "x-view-as"
+NOBODY = UUID(int=0)
+
+
+def viewed_user(target: str) -> dict:
+    """Who an admin is looking at the site as: a role with no account behind it, or one active person."""
+    if target in ("sales", "farmer"):
+        return {"id": NOBODY, "email": "", "name": f"Any {target} user", "role": target, "preview": True}
+    try:
+        user = db.one("SELECT id, email, name, role FROM users WHERE id=%s AND active AND role<>'admin'", (UUID(target),))
+    except ValueError:
+        user = None
+    if not user:
+        raise HTTPException(409, "That person's view is no longer available")
+    return {**user, "preview": True}
+
+
+def current_user(request: Request) -> dict:
+    user = signed_in_user(request)
+    target = request.headers.get(VIEW_HEADER)
+    if not target:
+        return user
+    if user["role"] != "admin":
+        raise HTTPException(403, "Only an admin can see another person's view")
+    if request.method not in ("GET", "HEAD"):
+        raise HTTPException(403, "You are only looking at this view. Go back to the admin view to make changes")
+    return viewed_user(target)
 
 
 User = Annotated[dict, Depends(current_user)]
@@ -91,6 +120,8 @@ def is_staff(user: dict) -> bool:
 
 def scope_of(user: dict) -> str:
     """Staff share one CRM. A farmer's notes, contacts and tasks are private to that farmer."""
+    if user.get("preview") and not is_staff(user):
+        return "hidden"  # An admin looking at a farmer's view does not get to read that farmer's private notes.
     return "staff" if is_staff(user) else str(user["id"])
 
 

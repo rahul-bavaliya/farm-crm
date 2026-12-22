@@ -1,5 +1,6 @@
 """Free official US sources."""
 import os
+import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
@@ -21,9 +22,38 @@ USDM = "https://usdmdataservices.unl.edu/api/CountyStatistics/GetDroughtSeverity
 USDM_INFO = "https://droughtmonitor.unl.edu/"
 NWS = "https://api.weather.gov"
 WELL_KM = 8
+STATES = {
+    "01": "AL", "04": "AZ", "05": "AR", "06": "CA", "08": "CO", "09": "CT", "10": "DE", "11": "DC", "12": "FL", "13": "GA",
+    "16": "ID", "17": "IL", "18": "IN", "19": "IA", "20": "KS", "21": "KY", "22": "LA", "23": "ME", "24": "MD", "25": "MA",
+    "26": "MI", "27": "MN", "28": "MS", "29": "MO", "30": "MT", "31": "NE", "32": "NV", "33": "NH", "34": "NJ", "35": "NM",
+    "36": "NY", "37": "NC", "38": "ND", "39": "OH", "40": "OK", "41": "OR", "42": "PA", "44": "RI", "45": "SC", "46": "SD",
+    "47": "TN", "48": "TX", "49": "UT", "50": "VT", "51": "VA", "53": "WA", "54": "WV", "55": "WI", "56": "WY"}
+_fcc_down_until = 0.0
 
 
 def county_of(lat: float, lon: float) -> dict | None:
+    """USDA prints the county on every crop field. The FCC lookup covers land outside those fields."""
+    global _fcc_down_until
+    try:
+        fields = fetch("GET", CSB["url"] + "/query", params={
+            "where": "1=1", "geometry": f"{lon},{lat}", "geometryType": "esriGeometryPoint", "inSR": 4326,
+            "spatialRel": "esriSpatialRelIntersects", "outFields": "statefips,cntyfips,cnty",
+            "returnGeometry": "false", "f": "json"})["features"]
+        if fields:
+            a = fields[0]["attributes"]
+            return {"fips": a["statefips"] + a["cntyfips"], "name": a["cnty"], "state": STATES[a["statefips"]]}
+    except (SourceError, KeyError, TypeError):
+        pass
+    if time.monotonic() < _fcc_down_until:
+        return None
+    try:
+        return _fcc_county(lat, lon)
+    except SourceError:
+        _fcc_down_until = time.monotonic() + 300  # It fails slowly, so do not make every page wait for it.
+        raise
+
+
+def _fcc_county(lat: float, lon: float) -> dict | None:
     found = fetch("GET", "https://geo.fcc.gov/api/census/area", params={"lat": lat, "lon": lon, "format": "json"})
     hit = (found.get("results") or [None])[0]
     return hit and {"fips": hit["county_fips"], "name": hit["county_name"], "state": hit["state_code"]}
@@ -90,7 +120,7 @@ def yields(farm: dict, geom) -> list[dict]:
         return [missing(id, title, "Free, but needs a USDA key. An admin can add one as NASS_API_KEY.", src,
                         "https://quickstats.nass.usda.gov/api", "setup")]
     if not farm["county_fips"]:
-        return [missing(id, title, "The county for this farm is not known yet.", src, QUICKSTATS_INFO)]
+        return [missing(id, title, "The county lookup could not be reached. Try again later.", src, QUICKSTATS_INFO, "error")]
 
     def build():
         try:
@@ -217,7 +247,7 @@ def water(farm: dict, geom) -> list[dict]:
 def drought(farm: dict, geom) -> list[dict]:
     id, title, src = "drought", "Drought history", "US Drought Monitor"
     if not farm["county_fips"]:
-        return [missing(id, title, "The county for this farm is not known yet.", src, USDM_INFO)]
+        return [missing(id, title, "The county lookup could not be reached. Try again later.", src, USDM_INFO, "error")]
 
     def build():
         end = date.today()

@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect } from "react";
 import { NavLink, Navigate, Route, Routes } from "react-router";
-import { api, type Role, type Session, useApi } from "./api";
+import { api, type Role, type Session, setViewAs, useApi, viewAs } from "./api";
 import { Field, Form, State } from "./ui";
 import Crm from "./pages/Crm";
-import FarmPage from "./pages/FarmPage";
+import FarmPage, { FieldPage } from "./pages/FarmPage";
 import Farms from "./pages/Farms";
 import Home from "./pages/Home";
 import Users from "./pages/Users";
@@ -22,24 +22,34 @@ export default function App() {
     window.addEventListener("signed-out", reload);
     return () => window.removeEventListener("signed-out", reload);
   }, [reload]);
+  // A stored view can outlive the account it points to, or the admin's session.
+  useEffect(() => { if (data && !data.viewing && viewAs()) { setViewAs(""); reload(); } }, [data, reload]);
   if (!data) return <main className="auth"><h1>Farm CRM</h1><State error={error} loading={!error} /></main>;
   if (!data.user) return <SignIn session={data} done={reload} />;
   const user = data.user;
   const portal = PORTAL[user.role];
+  const look = (v: string) => { setViewAs(v); location.hash = "#/"; reload(); };
   return (
     <>
+      {data.viewing && <p className="viewing" role="status">You are seeing the site as <strong>{user.name}</strong> ({user.role}). You can look but not change anything.
+        {user.role === "farmer" && " A farmer's own notes, contacts and tasks stay hidden."} <button onClick={() => look("")}>Back to admin</button></p>}
       <header>
         <strong className="brand">Farm CRM <span>{portal.title}</span></strong>
         <nav>{portal.nav.map(([to, label]) => <NavLink key={to} to={to} end={to === "/"}>{label}</NavLink>)}</nav>
-        <span className="who">{user.name} <button className="link" onClick={() => api("/logout", "POST").finally(reload)}>Sign out</button></span>
+        {data.views && <label className="view-as">View as <select value={data.viewing ?? ""} onChange={(e) => look(e.target.value)}>
+          <option value="">Admin (you)</option><option value="sales">Sales team</option><option value="farmer">New farmer</option>
+          {data.views.length > 0 && <optgroup label="One person">{data.views.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.role})</option>)}</optgroup>}
+        </select></label>}
+        <span className="who">{user.name} <button className="link" onClick={() => api("/logout", "POST").finally(() => { setViewAs(""); reload(); })}>Sign out</button></span>
       </header>
       <main>
-        <Suspense fallback={<State loading />}>
+        <Suspense key={data.viewing ?? ""} fallback={<State loading />}>
           <Routes>
             <Route path="/" element={<Home user={user} />} />
             <Route path="/map" element={<MapPage user={user} />} />
             <Route path="/farms" element={<Farms />} />
             <Route path="/farms/:id" element={<FarmPage user={user} />} />
+            <Route path="/field/:layer/:fid" element={<FieldPage user={user} />} />
             {(["contacts", "tasks", "activity"] as const).map((k) => <Route key={k} path={"/" + k} element={<Crm kind={k} user={user} />} />)}
             {user.role === "admin" && <Route path="/users" element={<Users me={user} />} />}
             <Route path="*" element={<Navigate to="/" replace />} />

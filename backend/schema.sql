@@ -52,6 +52,19 @@ CREATE TABLE IF NOT EXISTS facts (
   fetched_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (farm_id, kind)
 );
+-- The same information for a public field or land parcel nobody has saved. ref is 'layer:feature id'.
+CREATE TABLE IF NOT EXISTS public_places (
+  ref text PRIMARY KEY,
+  place jsonb NOT NULL,
+  fetched_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS public_facts (
+  ref text NOT NULL REFERENCES public_places ON DELETE CASCADE,
+  kind text NOT NULL,
+  sections jsonb NOT NULL,
+  fetched_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (ref, kind)
+);
 -- scope: 'staff' for admin and sales, or a farmer's user id for that farmer's own private entries
 CREATE TABLE IF NOT EXISTS contacts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -60,6 +60,29 @@ def layers(_: User):
     return public_layers()
 
 
+@router.get("/public/{layer}/{feature_id}")
+def public_field(layer: str, feature_id: str, user: User):
+    place = facts.public_place(layer, feature_id)
+    cond, params = auth.farm_filter(user)
+    saved = db.one(f"SELECT f.id FROM farms f WHERE f.boundary_ref=%s AND {cond} LIMIT 1", [place["ref"], *params])
+    if not auth.is_staff(user):
+        place = {**place, "owner_name": None, "owner_address": None}
+    return {**place, "saved_id": saved and saved["id"]}
+
+
+@router.get("/public/{layer}/{feature_id}/facts/{kind}")
+def public_facts(layer: str, feature_id: str, kind: Kind, _: User):
+    return facts.get(facts.public_place(layer, feature_id), kind)
+
+
+@router.get("/public/{layer}/{feature_id}/analysis/{name}")
+def public_analysis(layer: str, feature_id: str, name: Literal["rotation", "drought"], _: User):
+    place = facts.public_place(layer, feature_id)
+    if name == "rotation":
+        return analysis.rotation(facts.get(place, "crops"))
+    return analysis.drought_summary(facts.get(place, "drought"))
+
+
 @router.get("/farms")
 def list_farms(user: User):
     cond, params = auth.farm_filter(user)
