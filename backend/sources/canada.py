@@ -28,14 +28,9 @@ PROVINCES = {"AB": "Alberta", "BC": "British Columbia", "MB": "Manitoba", "NB": 
              "QC": "Quebec", "SK": "Saskatchewan", "NT": "Northwest Territories", "NU": "Nunavut", "YT": "Yukon"}
 
 WELLS = {
-    "BC": {"url": "https://delivery.maps.gov.bc.ca/arcgis/rest/services/whse/bcgw_pub_whse_water_management/MapServer/13",
-           "source": "BC Groundwater Wells", "info": "https://apps.nrs.gov.bc.ca/gwells/",
-           "fields": {"WELL_TAG_NUMBER": "Well tag", "INTENDED_WATER_USE": "Use", "WELL_STATUS": "Status",
-                      "FINISHED_WELL_DEPTH": "Depth (ft)", "STATIC_WATER_LEVEL": "Water level (ft)",
-                      "YIELD": "Yield (US gpm)", "AQUIFER_MATERIAL": "Aquifer"}},
     "SK": {"url": "https://gis.wsask.ca/arcgiswa/rest/services/Public/Water_Wells/MapServer/4",
            "source": "Saskatchewan Water Security Agency wells", "info": "https://gis.wsask.ca/",
-           "fields": {"cWWDRId": "Record", "WellName": "Name", "dCompleted": "Completed", "cwateruse": "Use",
+           "fields": {"cWWDRId": "Record", "dCompleted": "Completed", "cwateruse": "Use",
                       "nBoreHoleDepthInFeet": "Depth (ft)", "nWaterLevel": "Water level",
                       "cLandLocationDisplay": "Land location"}},
 }
@@ -63,7 +58,7 @@ def crops(farm: dict, geom) -> list[dict]:
         return codes
 
     def build():
-        with ThreadPoolExecutor(6) as pool:
+        with ThreadPoolExecutor(3) as pool:
             years = dict(zip(ACI_YEARS, pool.map(one_year, ACI_YEARS)))
         failed = [y for y, c in years.items() if c is None]
         if len(failed) == len(years):
@@ -82,7 +77,8 @@ def crops(farm: dict, geom) -> list[dict]:
             note += " No answer for " + ", ".join(map(str, failed)) + "."
         return section(id, title, src, ACI_INFO, as_of=f"{history[0]['year']} growing season", note=note,
                        columns=["Year", "Crop", "Share"],
-                       rows=[[h["year"], h["crop"], f"{h['share']:.0%}"] for h in history], data={"history": history})
+                       rows=[[h["year"], h["crop"], f"{h['share']:.0%}"] for h in history], data={"history": history},
+                       partial=bool(failed))
 
     return [guarded(id, title, src, ACI_INFO, build)]
 
@@ -207,6 +203,10 @@ def local_weather(farm: dict) -> dict:
 
 def water(farm: dict, geom) -> list[dict]:
     id, title = "wells", "Water wells nearby"
+    if farm["region"] == "BC":
+        # The province's ArcGIS well layer answers, but with no wells at all, so an empty answer means nothing.
+        return [missing(id, title, "BC's free map service for wells is empty at the moment. Look wells up on the "
+                        "province's own site.", "BC GWELLS", "https://apps.nrs.gov.bc.ca/gwells/")]
     if farm["region"] == "AB":
         return [missing(id, title, "Alberta does not allow its well records to be redistributed without written "
                         "permission. Look them up on the province's own site.", "Alberta Water Wells",
@@ -232,7 +232,7 @@ def water(farm: dict, geom) -> list[dict]:
         wells.sort(key=lambda w: w[0])
         return section(id, title, cfg["source"], cfg["info"],
                        note=f"Recorded wells within {WELL_KM} km of the farm's centre, nearest first. Older wells may "
-                            "be missing or placed only roughly.",
+                            "be missing or placed only roughly, and a 0 may mean the value was not recorded.",
                        columns=["Distance (km)", *cfg["fields"].values()], rows=wells[:50])
 
     return [guarded(id, title, cfg["source"], cfg["info"], build)]
@@ -254,15 +254,16 @@ def drought(farm: dict, geom) -> list[dict]:
                 "mosaicRule": compact_json({"mosaicMethod": "esriMosaicLockRaster", "lockRasterIds": [m["OBJECTID"]]}),
                 "f": "json"})["value"]
             when = datetime.fromtimestamp(m["dateEnd"] / 1000, timezone.utc).date().isoformat()
-            return {"date": when, "level": int(got) if str(got).lstrip("-").isdigit() else None}
+            # 0 to 4 are D0 to D4 and 5 is "Drought not analyzed". -1 and NoData both mean no class was drawn.
+            return {"date": when, "level": int(got) if got in ("0", "1", "2", "3", "4", "5") else None}
         if not months:
             return missing(id, title, "The Drought Monitor returned no months.", src, CDM_INFO)
-        with ThreadPoolExecutor(8) as pool:
+        with ThreadPoolExecutor(3) as pool:
             periods = list(pool.map(level, months))
         return section(id, title, src, CDM_INFO, as_of=periods[0]["date"],
                        note="The map class at the farm's centre each month. The map uses 5 km squares.",
                        columns=["Month", "Class"],
-                       rows=[[p["date"][:7], f"D{p['level']}" if p["level"] in range(5) else "No drought class"]
+                       rows=[[p["date"][:7], "None drawn" if p["level"] is None else "Not analyzed" if p["level"] == 5 else f"D{p['level']}"]
                              for p in periods],
                        data={"basis": "point", "periods": periods})
 

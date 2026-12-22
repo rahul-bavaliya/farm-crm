@@ -28,7 +28,6 @@ def no_network(monkeypatch):
     for name in ("us", "canada", "weather", "parcels"):
         module = __import__(f"sources.{name}", fromlist=["x"])
         monkeypatch.setattr(module, "fetch", refuse)
-    monkeypatch.setattr("sources.us.fetch_text", lambda url, **kw: refuse("GET", url))
 
 
 @pytest.fixture(scope="session", autouse=True)

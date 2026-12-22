@@ -44,11 +44,11 @@ point it at real data. `uv run python scripts/check_sources.py` asks every publi
 |---|---|---|
 | Boundaries | USDA field shapes; Montana and Wisconsin tax parcels | ParcelMap BC; elsewhere draw or upload |
 | Owner of record | Montana, Wisconsin | Not published for free |
-| Crop by year | USDA Crop Sequence Boundaries, Cropland Data Layer | AAFC Annual Crop Inventory |
+| Crop by year | USDA Crop Sequence Boundaries, 2018 to 2025 | AAFC Annual Crop Inventory, 2011 to 2025 |
 | Average yields | USDA NASS, by county (free key) | Statistics Canada, by province |
 | Soil | USDA SSURGO | Soil Landscapes of Canada (1:1M) |
 | Weather | NASA POWER, National Weather Service | NASA POWER, Environment Canada stations |
-| Wells | USGS | BC and Saskatchewan; Alberta by link only |
+| Wells | USGS | Saskatchewan; BC and Alberta by link only |
 | Drought | US Drought Monitor, by county | Canadian Drought Monitor |
 
 **A farm's own yield is not public anywhere.** It appears only when someone imports it, and is never filled in from an

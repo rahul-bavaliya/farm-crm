@@ -29,7 +29,7 @@ def test_esri_rings_are_clockwise():
 def test_csb_ignores_neighbours_that_only_touch(monkeypatch):
     def field(coords, code):
         return {"geometry": {"type": "Polygon", "coordinates": [coords]},
-                "properties": {"csbid": "1", **{f"cdl{y}": code for y in range(2017, 2025)}}}
+                "properties": {"csbid": "1", **{f"cdl{y}": code for y in range(2018, 2026)}}}
     next_door = [[-93.59, 42.0], [-93.58, 42.0], [-93.58, 42.01], [-93.59, 42.01], [-93.59, 42.0]]
     answers(monkeypatch, us, {"features": [field(SQUARE["coordinates"][0], 1), field(next_door, 5)]})
     s = us._csb(GEOM)
@@ -64,6 +64,25 @@ def test_nass_withheld_values_are_dropped(monkeypatch):
 def test_an_odd_answer_becomes_an_error_not_a_crash(monkeypatch):
     answers(monkeypatch, us, {"unexpected": True})
     assert us.water(FARM, GEOM)[0]["status"] == "error"
+
+
+def test_drought_not_analysed_is_left_out_of_the_count():
+    s = base.section("drought", "t", "s", "u", data={"basis": "point", "periods": [
+        {"date": "2025-01-31", "level": 5}, {"date": "2025-02-28", "level": 2}, {"date": "2025-03-31", "level": None}]})
+    assert analysis.drought_summary([s])["years"] == [{"year": 2025, "periods": 2, "moderate": 1, "severe": 1}]
+
+
+def test_a_year_that_failed_is_named_and_marks_the_answer_partial(monkeypatch):
+    counts = [0] * 256
+    counts[146] = 9
+
+    def reply(url, kw):
+        if "/2020/" in url:
+            raise base.SourceError("down")
+        return {"histograms": [{"size": 256, "min": -0.5, "max": 255.5, "counts": counts}]}
+    answers(monkeypatch, canada, reply)
+    s = canada.crops(FARM, GEOM)[0]
+    assert s["partial"] and "No answer for 2020" in s["note"]
 
 
 def test_alberta_wells_are_linked_not_copied():

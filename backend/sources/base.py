@@ -8,6 +8,9 @@ A *section* is one block of information from one source. It is one of:
 """
 import json
 import logging
+import threading
+import time
+from collections import defaultdict
 from collections.abc import Callable
 from datetime import datetime, timezone
 
@@ -15,6 +18,8 @@ import httpx
 
 log = logging.getLogger("sources")
 TIMEOUT = httpx.Timeout(25, connect=8)
+# Agriculture Canada's server stops accepting connections when many arrive at once, so limit each host.
+_slots: defaultdict[str, threading.BoundedSemaphore] = defaultdict(lambda: threading.BoundedSemaphore(3))
 _client = httpx.Client(timeout=TIMEOUT, follow_redirects=True, headers={"User-Agent": "farm-crm"})
 
 
@@ -30,8 +35,20 @@ def compact_json(value) -> str:
 
 def fetch(method: str, url: str, **kw):
     """JSON from a source. ArcGIS reports errors with HTTP 200, so those are checked too."""
+    with _slots[httpx.URL(url).host]:
+        return _fetch(method, url, **kw)
+
+
+def _fetch(method: str, url: str, **kw):
     try:
-        r = _client.request(method, url, **kw)
+        try:
+            r = _client.request(method, url, **kw)
+            again = r.status_code >= 500
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            again = True
+        if again:
+            time.sleep(1)
+            r = _client.request(method, url, **kw)
         r.raise_for_status()
         body = r.json()
     except httpx.HTTPStatusError as exc:
@@ -43,20 +60,12 @@ def fetch(method: str, url: str, **kw):
     return body
 
 
-def fetch_text(url: str, **kw) -> str:
-    try:
-        r = _client.get(url, **kw)
-        r.raise_for_status()
-        return r.text
-    except httpx.HTTPError as exc:
-        raise SourceError(f"{type(exc).__name__} from {httpx.URL(url).host}") from exc
-
-
 def section(id: str, title: str, source: str, url: str, *, as_of: str | None = None, note: str | None = None,
-            columns: list[str] | None = None, rows: list[list] | None = None, data=None) -> dict:
+            columns: list[str] | None = None, rows: list[list] | None = None, data=None, partial: bool = False) -> dict:
+    """`partial` marks an answer with gaps from failed requests. It is shown but not cached."""
     return {"id": id, "title": title, "status": "ok", "source": source, "source_url": url, "as_of": as_of,
             "retrieved_at": datetime.now(timezone.utc).isoformat(), "note": note,
-            "columns": columns or [], "rows": rows or [], "data": data}
+            "columns": columns or [], "rows": rows or [], "data": data, "partial": partial}
 
 
 def missing(id: str, title: str, reason: str, source: str | None = None, url: str | None = None,

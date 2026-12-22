@@ -80,6 +80,8 @@ def drought_summary(sections: list[dict]) -> dict:
     county = s["data"]["basis"] == "county"
     years: dict[str, dict] = {}
     for p in s["data"]["periods"]:
+        if not county and p["level"] == 5:
+            continue  # the source did not analyse drought there that month
         y = years.setdefault(p["date"][:4], {"periods": 0, "moderate": 0, "severe": 0})
         y["periods"] += 1
         if county:

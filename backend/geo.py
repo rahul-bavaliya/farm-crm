@@ -1,11 +1,10 @@
 """Boundary validation and measurement."""
 from fastapi import HTTPException
-from pyproj import Geod, Transformer
+from pyproj import Geod
 from shapely.geometry import MultiPolygon, Polygon, mapping, shape
 from shapely.geometry.base import BaseGeometry
 
 _GEOD = Geod(ellps="WGS84")
-_ALBERS = Transformer.from_crs("EPSG:4326", "EPSG:5070", always_xy=True)
 HA_PER_ACRE = 0.40468564224
 MAX_HA = 100_000
 
@@ -49,8 +48,3 @@ def esri_polygon(geom: BaseGeometry) -> dict:
         p = orient(p, sign=-1.0)
         rings += [[list(c[:2]) for c in r.coords] for r in (p.exterior, *p.interiors)]
     return {"rings": rings, "spatialReference": {"wkid": 4326}}
-
-
-def albers_points(poly: Polygon) -> str:
-    """Outer ring as 'x,y,x,y' in US Albers metres, the form CropScape takes."""
-    return ",".join(f"{v:.1f}" for lon, lat, *_ in poly.exterior.coords for v in _ALBERS.transform(lon, lat))

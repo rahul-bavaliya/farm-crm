@@ -45,7 +45,7 @@ def get(farm: dict, kind: str, refresh: bool = False) -> list[dict]:
     # An outage keeps the last good values, which still show their own retrieval date.
     merged = [old[s["id"]] if s["status"] == "error" and old.get(s["id"], {}).get("status") == "ok" else s
               for s in fresh]
-    if all(s["status"] in ("ok", "not_available") for s in fresh):
+    if all(s["status"] in ("ok", "not_available") and not s.get("partial") for s in fresh):
         db.run("INSERT INTO facts (farm_id, kind, sections) VALUES (%s,%s,%s) ON CONFLICT (farm_id, kind) "
                "DO UPDATE SET sections=excluded.sections, fetched_at=now()", (farm["id"], kind, Jsonb(merged)))
     return merged

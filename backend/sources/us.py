@@ -1,21 +1,16 @@
 """Free official US sources."""
 import os
-import re
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from shapely.geometry import MultiPolygon, shape
+from shapely.geometry import shape
 
-from geo import HA_PER_ACRE, albers_points, esri_polygon, hectares, km_between
-from sources.base import SourceError, compact_json, fetch, fetch_text, guarded, missing, section
+from geo import HA_PER_ACRE, esri_polygon, hectares, km_between
+from sources.base import SourceError, compact_json, fetch, guarded, missing, section
 from sources.codes import CDL, is_crop
 from sources.parcels import LAYERS
 
 CSB = LAYERS["us-fields"]
-CROPSCAPE = "https://nassgeodata.gmu.edu/axis2/services/CDLService/GetCDLStat"
-CROPSCAPE_INFO = "https://www.nass.usda.gov/Research_and_Science/Cropland/SARS1a.php"
-CROPSCAPE_YEAR = 2025
 SDA = "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest"
 SDA_INFO = "https://sdmdataaccess.sc.egov.usda.gov/"
 QUICKSTATS = "https://quickstats.nass.usda.gov/api/api_GET/"
@@ -37,15 +32,11 @@ def county_of(lat: float, lon: float) -> dict | None:
 # --- crops -----------------------------------------------------------------------------------
 
 def crops(farm: dict, geom) -> list[dict]:
-    jobs = [("crop-fields", "Crop by field and year", CSB["source"], CSB["info"], lambda: _csb(geom)),
-            ("crop-latest", f"Crop map {CROPSCAPE_YEAR}", "USDA NASS Cropland Data Layer", CROPSCAPE_INFO,
-             lambda: _cropscape(geom))]
-    with ThreadPoolExecutor() as pool:
-        return list(pool.map(lambda j: guarded(*j), jobs))
+    return [guarded("crop-fields", "Crop by field and year", CSB["source"], CSB["info"], lambda: _csb(geom))]
 
 
 def _csb(geom) -> dict:
-    years = list(range(2017, 2025))
+    years = list(range(2018, 2026))
     found = fetch("POST", CSB["url"] + "/query", data={
         "where": "1=1", "geometry": compact_json(esri_polygon(geom)), "geometryType": "esriGeometryPolygon", "inSR": 4326,
         "spatialRel": "esriSpatialRelIntersects", "outSR": 4326, "returnGeometry": "true", "f": "geojson",
@@ -69,30 +60,9 @@ def _csb(geom) -> dict:
     if not history:
         return missing("crop-fields", "Crop by field and year", "USDA lists no crop field inside this boundary.",
                        CSB["source"], CSB["info"])
-    return section("crop-fields", "Crop by field and year", CSB["source"], CSB["info"], as_of="2024 growing season",
+    return section("crop-fields", "Crop by field and year", CSB["source"], CSB["info"], as_of="2025 growing season",
                    note=f"{fields} USDA field(s) overlap this boundary. Crops are read from satellite images, "
                         "one crop per field per year, and can be wrong for a given field.",
-                   columns=["Year", "Crop", "Acres", "Share"], rows=_history_rows(history), data={"history": history})
-
-
-def _cropscape(geom) -> dict:
-    title = f"Crop map {CROPSCAPE_YEAR}"
-    if isinstance(geom, MultiPolygon):
-        return missing("crop-latest", title, "This source accepts a single outline, and this farm has several.",
-                       "USDA NASS Cropland Data Layer", CROPSCAPE_INFO)
-    reply = fetch_text(CROPSCAPE, params={"year": CROPSCAPE_YEAR, "points": albers_points(geom), "format": "json"})
-    link = re.search(r"<returnURL>\s*(https?://[^<\s]+)", reply)
-    if not link:
-        raise SourceError("CropScape returned no result file")
-    rows = fetch("GET", link[1].replace("http://", "https://"))["rows"]
-    acres = {CROPSCAPE_YEAR: {int(r["value"]): float(r["acreage"]) for r in rows if float(r["acreage"]) > 0}}
-    history = _history(acres, "acres")
-    if not history:
-        return missing("crop-latest", title, "The crop map has no pixels here.", "USDA NASS Cropland Data Layer",
-                       CROPSCAPE_INFO)
-    return section("crop-latest", title, "USDA NASS Cropland Data Layer", CROPSCAPE_INFO,
-                   as_of=f"{CROPSCAPE_YEAR} growing season",
-                   note="Counted from a satellite crop map, so small amounts of stray crops are usually noise.",
                    columns=["Year", "Crop", "Acres", "Share"], rows=_history_rows(history), data={"history": history})
 
 
@@ -154,6 +124,16 @@ def yields(farm: dict, geom) -> list[dict]:
     return [guarded(id, title, src, QUICKSTATS_INFO, build)]
 
 
+def _us_date(text: str | None) -> str | None:
+    """'9/8/2026 7:01:27 PM' to '2026-09-08'."""
+    return datetime.strptime(text.split()[0], "%m/%d/%Y").date().isoformat() if text else None
+
+
+def _well_date(text: str | None) -> str | None:
+    """USGS writes 19470101, 194701 or 1947, depending on what is known."""
+    return "-".join(p for p in (text[:4], text[4:6], text[6:8]) if p) if text else None
+
+
 # --- soil ----------------------------------------------------------------------------------------
 
 def soil(farm: dict, geom) -> list[dict]:
@@ -173,7 +153,7 @@ def soil(farm: dict, geom) -> list[dict]:
         if not table or len(table) < 2:
             return missing(id, title, "The soil survey has no map unit here.", src, SDA_INFO)
         items = [dict(zip(table[0], r)) for r in table[1:]]
-        return section(id, title, src, SDA_INFO, as_of=items[0].get("saverest"),
+        return section(id, title, src, SDA_INFO, as_of=_us_date(items[0].get("saverest")),
                        note="Every survey map unit that touches the boundary, with its main soils. Values are the "
                             "survey's representative values for the top layer, not a test of this field.",
                        columns=["Map unit", "Soil", "% of unit", "Farmland class", "Drainage", "Slope %", "Sand %",
@@ -220,7 +200,7 @@ def water(farm: dict, geom) -> list[dict]:
             if km <= WELL_KM:
                 p = f["properties"]
                 wells.append([p.get("monitoring_location_number"), p.get("monitoring_location_name"), round(km, 1),
-                              p.get("well_constructed_depth"), p.get("construction_date"),
+                              p.get("well_constructed_depth"), _well_date(p.get("construction_date")),
                               p.get("national_aquifer_code")])
         if not wells:
             return missing(id, title, f"USGS lists no well within {WELL_KM} km.", src, USGS_INFO)

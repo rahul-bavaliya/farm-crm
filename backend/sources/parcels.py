@@ -9,9 +9,9 @@ from sources.base import SourceError, fetch
 LAYERS = {
     "us-fields": {
         "title": "US crop fields (USDA)", "country": "US", "region": None,
-        "url": "https://pdi.scinet.usda.gov/hosting/rest/services/Hosted/Crop_Sequence_Boundaries_2024/FeatureServer/0",
+        "url": "https://pdi.scinet.usda.gov/hosting/rest/services/Hosted/Crop_Sequence_Boundaries_2025/FeatureServer/0",
         "id_field": "csbid", "where": "1=1", "label_field": "csbid", "min_zoom": 12,
-        "source": "USDA NASS Crop Sequence Boundaries 2024", "as_of": "2024",
+        "source": "USDA NASS Crop Sequence Boundaries 2025", "as_of": "2025",
         "info": "https://www.nass.usda.gov/research-and-science/crop-sequence-boundaries",
         "note": "Field shapes USDA derived from satellite crop maps. They are not legal property lines and carry no owner.",
         "bounds": [-125, 24, -66, 49.5],
@@ -41,7 +41,7 @@ LAYERS = {
     "bc-parcels": {
         "title": "British Columbia parcels", "country": "CA", "region": "BC",
         "url": "https://geoweb-ags.bc-er.ca/arcgis/rest/services/REFERENCE/PMBC/MapServer/6",
-        "id_field": "PID", "where": "PID IS NOT NULL AND OWNERTYPE='Private'", "label_field": "PID", "min_zoom": 14,
+        "id_field": "PID", "where": "PID IS NOT NULL AND OWNERTYPE='PRIVATE'", "id_is_number": True, "label_field": "PID", "min_zoom": 14,
         "source": "ParcelMap BC", "as_of_field": "MODIFIEDDATE",
         "info": "https://open.canada.ca/data/en/dataset/2f4117d9-41fc-44db-87d4-dbdb77f14086",
         "note": "All privately owned parcels, not only farms. BC does not publish owner names for free.",
@@ -71,10 +71,15 @@ def read_feature(layer_id: str, feature_id: str) -> dict:
     layer = LAYERS.get(layer_id)
     if not layer:
         raise HTTPException(404, "Unknown map layer")
-    escaped = feature_id.replace("'", "''")
+    if layer.get("id_is_number"):
+        if not feature_id.isdigit():
+            raise HTTPException(422, "That is not a valid parcel number")
+        wanted = feature_id
+    else:
+        wanted = "'" + feature_id.replace("'", "''") + "'"
     try:
         found = fetch("GET", layer["url"] + "/query", params={
-            "where": f"{layer['id_field']}='{escaped}'", "outFields": "*", "outSR": 4326,
+            "where": f"{layer['id_field']}={wanted}", "outFields": "*", "outSR": 4326,
             "returnGeometry": "true", "f": "geojson"})["features"]
     except (SourceError, KeyError, TypeError) as exc:
         raise HTTPException(502, f"{layer['source']} could not be reached. Try again later.") from exc
