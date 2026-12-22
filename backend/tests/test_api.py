@@ -151,3 +151,65 @@ def test_admin_can_look_at_other_views_without_changing_anything(client_for):
     assert sales.get("/api/farms", headers=as_farmer).status_code == 403
     mine = sales.get("/api/session", headers=as_farmer).json()
     assert (mine["user"]["role"], mine["views"], mine["viewing"]) == ("sales", None, None)
+
+
+def test_crop_plans_follow_sharing_but_sales_stay_private(client_for):
+    admin, sales, farmer = client_for("admin"), client_for("sales"), client_for("farmer")
+    farm = add_farm(farmer)
+    url = f"/api/farms/{farm}"
+    plan = farmer.post(f"{url}/crop-plans", json={"year": 2026, "crop": "Corn", "seeded_on": "2026-05-02"}).json()
+    assert farmer.get(f"{url}/crop-plans").json()[0]["crop"] == "corn"
+    assert farmer.patch(f"{url}/crop-plans/{plan['id']}", json={"harvested_on": "2026-10-01"}).status_code == 422
+    assert farmer.patch(f"{url}/crop-plans/{plan['id']}", json={"seeded_on": "2026-05-02", "harvested_on": "2026-10-01"}).status_code == 200
+    sale = {"crop": "corn", "sold_on": "2026-11-01", "quantity": 1000, "unit": "bu", "price": 4.5, "currency": "USD"}
+    sold = farmer.post(f"{url}/sales", json=sale).json()
+    assert farmer.post(f"{url}/sales", json={**sale, "price": -1}).status_code == 422
+
+    assert sales.get(f"{url}/crop-plans").status_code == 404
+    farmer.patch(url, json={"share_records": True})
+    assert len(sales.get(f"{url}/crop-plans").json()) == 1
+    assert sales.delete(f"{url}/crop-plans/{plan['id']}").status_code == 404
+    for other in (sales, admin):
+        assert other.get(f"{url}/sales").json() == []
+        assert other.delete(f"{url}/sales/{sold['id']}").status_code == 404
+    assert farmer.delete(f"{url}/sales/{sold['id']}").status_code == 200
+
+
+def test_deals_are_for_staff_only(client_for):
+    admin, sales, farmer = client_for("admin"), client_for("sales"), client_for("farmer")
+    deal = sales.post("/api/deals", json={"title": "Seed order", "value": 1200, "currency": "CAD"}).json()
+    assert admin.get("/api/deals").json()[0]["stage"] == "new"
+    assert admin.patch(f"/api/deals/{deal['id']}", json={"stage": "won"}).status_code == 200
+    assert admin.patch(f"/api/deals/{deal['id']}", json={"stage": "maybe"}).status_code == 422
+    assert farmer.get("/api/deals").status_code == 403
+    assert farmer.delete(f"/api/deals/{deal['id']}").status_code == 403
+    private = add_farm(farmer)
+    assert sales.post("/api/deals", json={"title": "x", "farm_id": private}).status_code == 404
+    hidden = admin.post("/api/deals", json={"title": "x", "farm_id": private}).json()
+    assert len(sales.get("/api/deals").json()) == 1
+    assert sales.delete(f"/api/deals/{hidden['id']}").status_code == 404
+    assert sales.delete(f"/api/deals/{deal['id']}").status_code == 200
+
+
+def test_my_data_holds_only_my_own(client_for):
+    admin, farmer, other = client_for("admin"), client_for("farmer"), client_for("farmer", "other@example.com")
+    farm = add_farm(farmer)
+    farmer.post(f"/api/farms/{farm}/yields", json={"csv": CSV, "save": True})
+    farmer.post("/api/contacts", json={"name": "My agronomist"})
+    mine, theirs = farmer.get("/api/my-data").json(), other.get("/api/my-data").json()
+    assert (len(mine["farms"]), len(mine["yield_records"]), len(mine["contacts"])) == (1, 1, 1)
+    assert not any(theirs[k] for k in theirs if k != "account")
+    assert "password_hash" not in mine["account"]
+    me = farmer.get("/api/session").json()["user"]["id"]
+    assert admin.get("/api/my-data", headers={"X-View-As": me}).status_code == 403
+
+
+def test_planning_says_when_a_source_is_down(client_for):
+    farmer = client_for("farmer")
+    farm = add_farm(farmer)
+    for path in ("plan", "lifecycle?crop=corn", "prices"):
+        assert farmer.get(f"/api/farms/{farm}/{path}").status_code == 502
+    assert farmer.get(f"/api/farms/{farm}/lifecycle?crop=corn&seeded=1990-01-01").status_code == 422
+    from fastapi.testclient import TestClient
+    from main import app
+    assert TestClient(app).get("/api/source-status").status_code == 200

@@ -1,11 +1,13 @@
 """Public information for a farm, cached so a page view does not hit every agency again."""
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
+from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 import db
 from geo import as_geojson, hectares, parse_boundary
-from sources import canada, us, weather
+from sources import canada, markets, us, weather
 from sources.base import SourceError
 from sources.parcels import read_feature
 
@@ -80,3 +82,50 @@ def get(farm: dict, kind: str, refresh: bool = False) -> list[dict]:
         db.run(f"INSERT INTO {table} ({column}, kind, sections) VALUES (%s,%s,%s) ON CONFLICT ({column}, kind) "
                "DO UPDATE SET sections=excluded.sections, fetched_at=now()", (key, kind, Jsonb(merged)))
     return merged
+
+
+def shared(key: str, max_age: timedelta, build: Callable[[], dict]) -> dict:
+    """An answer many fields share. When the source is down, the last good answer is used."""
+    row = db.one("SELECT data, fetched_at FROM shared_facts WHERE key=%s", (key,))
+    if row and datetime.now(timezone.utc) - row["fetched_at"] < max_age:
+        return {**row["data"], "retrieved_at": row["fetched_at"].isoformat()}
+    try:
+        data = build()
+    except (SourceError, KeyError, IndexError, TypeError, ValueError) as exc:
+        if row:
+            return {**row["data"], "retrieved_at": row["fetched_at"].isoformat()}
+        raise HTTPException(502, "The official source could not be reached. Try again later.") from exc
+    db.run("INSERT INTO shared_facts (key, data) VALUES (%s,%s) ON CONFLICT (key) DO UPDATE "
+           "SET data=excluded.data, fetched_at=now()", (key, Jsonb(data)))
+    return {**data, "retrieved_at": datetime.now(timezone.utc).isoformat()}
+
+
+def climate(farm: dict) -> dict:
+    lat, lon = round(farm["lat"] * 2) / 2, round(farm["lon"] / 0.625) * 0.625  # the weather model's own grid
+    return shared(f"climate:{lat}:{lon}", timedelta(days=1), lambda: markets.climate(lat, lon))
+
+
+def nearby(farm: dict) -> dict | None:
+    lat, lon = round(farm["lat"], 2), round(farm["lon"], 2)
+    try:
+        return shared(f"near:{farm['country']}:{lat}:{lon}", timedelta(days=90),
+                      lambda: markets.nearby(farm["country"], lat, lon))
+    except HTTPException:
+        return None
+
+
+def prices(farm: dict) -> dict:
+    """Latest official farm prices for this state or province, with the national figure where the state has none."""
+    if farm["country"] == "US":
+        found = shared("prices:US", timedelta(days=1), markets.prices_us)
+        place = next((n for n, code in markets.US_NAMES.items() if code == ensure_county(farm)["region"]), "")
+    else:
+        found = shared(f"prices:{farm['region']}", timedelta(days=1), lambda: markets.prices_ca(farm["region"]))
+        place = markets.PROVINCES.get(farm["region"], "")
+    out = {}
+    for crop, t in found["tables"].items():
+        for name in (place, "United States"):
+            if t["states"].get(name):
+                out[crop] = {"unit": t["unit"], "place": name, "points": t["states"][name]}
+                break
+    return {"prices": out, **{k: found[k] for k in ("source", "url", "retrieved_at")}}

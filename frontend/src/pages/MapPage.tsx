@@ -48,6 +48,7 @@ export default function MapPage({ user }: { user: User }) {
   const layers = useApi<Layer[]>("/layers");
   const [layerId, setLayerId] = useState("auto");
   const [cropMap, setCropMap] = useState(true);
+  const [tilted, setTilted] = useState(false);
   const [search] = useSearchParams();
   const at = search.get("at");
   const [status, setStatus] = useState("");
@@ -225,6 +226,7 @@ export default function MapPage({ user }: { user: User }) {
           const j = JUMPS.find((x) => x[0] === e.target.value);
           if (j) map.current?.jumpTo({ center: [j[1], j[2]], zoom: j[0] === "British Columbia" ? 14.2 : 13 });
         }}><option value="">Choose…</option>{JUMPS.map(([n]) => <option key={n}>{n}</option>)}</select></Field>
+        <p><button aria-pressed={tilted} onClick={() => { map.current?.easeTo({ pitch: tilted ? 0 : 58, bearing: tilted ? 0 : -18 }); setTilted(!tilted); }}>{tilted ? "Flat view" : "3D view"}</button></p>
         <Field label="Boundaries"><select value={layerId} onChange={(e) => { setLayerId(e.target.value); setPicked(null); }}>
           <option value="auto">Fields and quarter sections</option>{layers.data?.filter((l) => !l.auto).map((l) => <option key={l.id} value={l.id}>{l.title}{l.has_owner && staff ? ", with owners" : ""}</option>)}<option value="">None</option></select></Field>
         <p aria-live="polite">{status}</p>

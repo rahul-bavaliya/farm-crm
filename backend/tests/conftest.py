@@ -16,7 +16,7 @@ def clean_db():
     if not TEST_DB:
         pytest.skip("TEST_DATABASE_URL is not set")
     import db
-    db.run("TRUNCATE users, farms, login_failures, public_places CASCADE")
+    db.run("TRUNCATE users, farms, login_failures, public_places, shared_facts, deals CASCADE")
 
 
 @pytest.fixture
@@ -25,9 +25,10 @@ def no_network(monkeypatch):
 
     def refuse(method, url, **kw):
         raise base.SourceError("network is off in tests")
-    for name in ("us", "canada", "weather", "parcels"):
+    for name in ("us", "canada", "weather", "parcels", "markets"):
         module = __import__(f"sources.{name}", fromlist=["x"])
         monkeypatch.setattr(module, "fetch", refuse)
+    monkeypatch.setattr(__import__("sources.markets", fromlist=["x"]), "fetch_text", lambda url: refuse("GET", url))
 
 
 @pytest.fixture(scope="session", autouse=True)

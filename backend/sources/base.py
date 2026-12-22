@@ -39,7 +39,12 @@ def fetch(method: str, url: str, **kw):
         return _fetch(method, url, **kw)
 
 
-def _fetch(method: str, url: str, **kw):
+def fetch_text(url: str) -> str:
+    with _slots[httpx.URL(url).host]:
+        return _fetch("GET", url, as_text=True)
+
+
+def _fetch(method: str, url: str, as_text: bool = False, **kw):
     try:
         try:
             r = _client.request(method, url, **kw)
@@ -50,6 +55,8 @@ def _fetch(method: str, url: str, **kw):
             time.sleep(1)
             r = _client.request(method, url, **kw)
         r.raise_for_status()
+        if as_text:
+            return r.text
         body = r.json()
     except httpx.HTTPStatusError as exc:
         raise SourceError(f"HTTP {r.status_code} from {httpx.URL(url).host}", r.status_code) from None

@@ -20,6 +20,17 @@ follow-up work. Every outside value shows its source and date. Where there is no
 
 An admin looking at a farmer's view sees that farmer's farms, but never their private contacts, notes and tasks.
 
+## Planning and selling
+
+"What to grow" adds up ten years of daily heat at the field (NASA POWER) and compares it with each crop's published need,
+the first frost, the soil temperature a crop can be planted at, what is grown within 8 km, and the field's own history.
+`backend/planning.py` holds the rules and `backend/cropdata.py` the published figures with their sources. A crop with no
+published figure is shown as not checked, never estimated. "Crop life" turns the same heat into dates for each stage.
+
+Prices are USDA Agricultural Prices and Statistics Canada table 32-10-0077-01, both free and without a key. Crop dates
+follow a farmer's sharing choice. Sales are private to the person who enters them. Staff have a shared deals board.
+`/#/trust` tells anyone, signed in or not, where the data comes from, how it is used and who can see what.
+
 ## Deploy on Vercel
 
 1. Create a free Postgres database, for example on [Neon](https://neon.com), and copy its **pooled** connection string.
@@ -54,6 +65,9 @@ point it at real data. `uv run python scripts/check_sources.py` asks every publi
 | Weather | NASA POWER, National Weather Service | NASA POWER, Environment Canada stations |
 | Wells | USGS | Saskatchewan; BC and Alberta by link only |
 | Drought | US Drought Monitor, by county | Canadian Drought Monitor |
+| Planting dates | USDA usual dates by state (2010) | Soil temperature and heat only |
+| Crop stages | Kansas State MF3740, Montana State MT200103 | Montana State MT200103, measured in Saskatchewan |
+| Farm prices | USDA, by state | Statistics Canada, by province |
 
 Nothing has to be saved first. Zoom in, click a field or quarter section, and its page asks the official sources.
 Saving it as a farm adds contacts, notes, tasks and records. A quarter section is a legal land unit of about 160 acres,

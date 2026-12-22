@@ -1,30 +1,61 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, area, day, type FarmDetail, type PublicField, place, type Section, type User, useApi } from "../api";
 import { Bars } from "../charts";
 import { act, Field, Form, NA, Provenance, SectionCard, State, Table } from "../ui";
 import Crm from "./Crm";
+import { CropLife, MyCrops, WhatToGrow } from "./Planner";
 
-const TABS = ["Overview", "Crops", "Yields", "Soil", "Weather", "Water", "Analysis", "Contacts and work"] as const;
+const PUBLIC: [string, string][] = [["overview", "Overview"], ["grow", "What to grow"], ["life", "Crop life"], ["crops", "Past crops"], ["yields", "Yields"], ["soil", "Soil"], ["weather", "Weather"], ["water", "Water"], ["analysis", "Analysis"]];
+const SAVED: [string, string][] = [...PUBLIC.slice(0, 3), ["mine", "My crops and sales"], ...PUBLIC.slice(3), ["work", "Contacts and work"]];
+
+/** What each kind of information is good for, in plain words. */
+const WHY: Record<string, string> = {
+  grow: "Use this in winter, when you order seed. It shows which crops had enough season here and when to put them in.",
+  life: "Use this to plan scouting, custom work, the combine and storage around the dates each stage is expected.",
+  mine: "Keep your real seeding, harvest and sale records in one place, so next year's plan starts from facts.",
+  crops: "Past crops show how long a disease or weed has had the same host. A break usually helps.",
+  yields: "Your own yields next to the area average show whether a poor year was the weather or the field.",
+  soil: "The mapped soil tells you how water moves and where problems start. Add your soil tests to plan fertilizer.",
+  weather: "Rain and heat by month explain why a season went well or badly, and what is normal here.",
+  water: "Nearby wells and drought history help with decisions on irrigation, dugouts and crop insurance.",
+  analysis: "Rotation, drought and yield side by side, worked out from the records on the other tabs.",
+};
+const DEFAULT_CROP = { US: "corn", CA: "canola" } as const;
+const Why = ({ tab }: { tab: string }) => (WHY[tab] ? <p className="why"><b>Why it helps</b> {WHY[tab]}</p> : null);
+
+function Tabs({ tabs, tab, setTab }: { tabs: [string, string][]; tab: string; setTab: (t: string) => void }) {
+  return <><div className="tabs" role="tablist">{tabs.map(([k, t]) => <button key={k} role="tab" aria-selected={k === tab} onClick={() => setTab(k)}>{t}</button>)}</div><Why tab={tab} /></>;
+}
+
+/** The open tab and chosen crop live in the address, so a link or a refresh keeps them. */
+function useTab(tabs: [string, string][]) {
+  const [q, setQ] = useSearchParams();
+  const tab = tabs.some(([k]) => k === q.get("tab")) ? q.get("tab")! : "overview";
+  return { tab, crop: q.get("crop"), setTab: (t: string) => setQ({ tab: t }, { replace: true }), setCrop: (crop: string) => setQ({ tab: "life", crop }, { replace: tab === "life" }) };
+}
 
 export default function FarmPage({ user }: { user: User }) {
   const { id } = useParams();
   const { data: farm, error, reload } = useApi<FarmDetail>(`/farms/${id}`);
-  const [tab, setTab] = useState<(typeof TABS)[number]>("Overview");
+  const { tab, crop, setTab, setCrop } = useTab(SAVED);
   if (!farm) return <State error={error} loading={!error} />;
   return (
     <>
       <h1>{farm.name}</h1>
       <p className="muted">{place(farm)} · {area(farm.area_ha, farm.country)} inside the boundary</p>
-      <div className="tabs" role="tablist">{TABS.map((t) => <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>{t}</button>)}</div>
-      {tab === "Overview" && <Overview farm={farm} user={user} reload={reload} />}
-      {tab === "Crops" && <Facts base={`/farms/${farm.id}`} kind="crops" />}
-      {tab === "Yields" && <><Records farm={farm} what="yields" /><Facts base={`/farms/${farm.id}`} kind="yields" /></>}
-      {tab === "Soil" && <><Records farm={farm} what="soil-tests" /><Facts base={`/farms/${farm.id}`} kind="soil" /></>}
-      {tab === "Weather" && <Facts base={`/farms/${farm.id}`} kind="weather" />}
-      {tab === "Water" && <><Facts base={`/farms/${farm.id}`} kind="water" /><Facts base={`/farms/${farm.id}`} kind="drought" /></>}
-      {tab === "Analysis" && <Analysis base={`/farms/${farm.id}`} records />}
-      {tab === "Contacts and work" && (["contacts", "tasks", "activity"] as const).map((k) => <Crm key={k} kind={k} user={user} farmId={farm.id} />)}
+      <Tabs tabs={SAVED} tab={tab} setTab={setTab} />
+      {tab === "overview" && <Overview farm={farm} user={user} reload={reload} />}
+      {tab === "grow" && <WhatToGrow base={`/farms/${farm.id}`} onPick={setCrop} />}
+      {tab === "life" && <CropLife base={`/farms/${farm.id}`} crop={crop ?? DEFAULT_CROP[farm.country]} setCrop={setCrop} country={farm.country} />}
+      {tab === "mine" && <MyCrops farmId={farm.id} country={farm.country} areaHa={farm.area_ha} onPick={setCrop} />}
+      {tab === "crops" && <Facts base={`/farms/${farm.id}`} kind="crops" />}
+      {tab === "yields" && <><Records farm={farm} what="yields" /><Facts base={`/farms/${farm.id}`} kind="yields" /></>}
+      {tab === "soil" && <><Records farm={farm} what="soil-tests" /><Facts base={`/farms/${farm.id}`} kind="soil" /></>}
+      {tab === "weather" && <Facts base={`/farms/${farm.id}`} kind="weather" />}
+      {tab === "water" && <><Facts base={`/farms/${farm.id}`} kind="water" /><Facts base={`/farms/${farm.id}`} kind="drought" /></>}
+      {tab === "analysis" && <Analysis base={`/farms/${farm.id}`} records />}
+      {tab === "work" && (["contacts", "tasks", "activity"] as const).map((k) => <Crm key={k} kind={k} user={user} farmId={farm.id} />)}
     </>
   );
 }
@@ -35,15 +66,15 @@ export function FieldPage({ user }: { user: User }) {
   const go = useNavigate();
   const base = `/public/${layer}/${encodeURIComponent(fid)}`;
   const { data: field, error } = useApi<PublicField>(base);
-  const [tab, setTab] = useState("Overview");
+  const { tab, crop, setTab, setCrop } = useTab(PUBLIC);
   if (!field) return <State error={error} loading={!error} />;
   const staff = user.role !== "farmer";
   return (
     <>
       <h1>{field.name}</h1>
       <p className="muted">{place(field)} · {area(field.area_ha, field.country)} inside the boundary · <Link to={`/map?at=${field.lon.toFixed(5)},${field.lat.toFixed(5)}`}>Show on the map</Link></p>
-      <div className="tabs" role="tablist">{["Overview", "Crops", "Yields", "Soil", "Weather", "Water", "Analysis"].map((t) => <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>{t}</button>)}</div>
-      {tab === "Overview" && <><div className="cols">
+      <Tabs tabs={PUBLIC} tab={tab} setTab={setTab} />
+      {tab === "overview" && <><div className="cols">
         <section className="card"><h3>Boundary</h3><Outline farm={field} /><p className="note">{field.boundary_note}</p>
           <Provenance source={field.boundary_source} url={field.boundary_url} asOf={field.boundary_as_of} retrieved={field.boundary_retrieved_at} /></section>
         <div>
@@ -58,12 +89,14 @@ export function FieldPage({ user }: { user: User }) {
                   <Field label="Farm name"><input name="name" required /></Field></Form></>}
           </section></div></div>
         <Facts base={base} kind="crops" /></>}
-      {tab === "Crops" && <Facts base={base} kind="crops" />}
-      {tab === "Yields" && <><section className="card"><h3>This field's own yield</h3><p><NA />. No public source publishes yields for a single field. Save it as a farm to add records.</p></section><Facts base={base} kind="yields" /></>}
-      {tab === "Soil" && <Facts base={base} kind="soil" />}
-      {tab === "Weather" && <Facts base={base} kind="weather" />}
-      {tab === "Water" && <><Facts base={base} kind="water" /><Facts base={base} kind="drought" /></>}
-      {tab === "Analysis" && <Analysis base={base} />}
+      {tab === "grow" && <WhatToGrow base={base} onPick={setCrop} />}
+      {tab === "life" && <CropLife base={base} crop={crop ?? DEFAULT_CROP[field.country]} setCrop={setCrop} country={field.country} />}
+      {tab === "crops" && <Facts base={base} kind="crops" />}
+      {tab === "yields" && <><section className="card"><h3>This field's own yield</h3><p><NA />. No public source publishes yields for a single field. Save it as a farm to add records.</p></section><Facts base={base} kind="yields" /></>}
+      {tab === "soil" && <Facts base={base} kind="soil" />}
+      {tab === "weather" && <Facts base={base} kind="weather" />}
+      {tab === "water" && <><Facts base={base} kind="water" /><Facts base={base} kind="drought" /></>}
+      {tab === "analysis" && <Analysis base={base} />}
     </>
   );
 }
@@ -101,7 +134,7 @@ function Overview({ farm, user, reload }: { farm: FarmDetail; user: User; reload
         </section>
         <section className="card"><h3>Farmer account</h3>
           <p>{farm.farmer ? `${farm.farmer.name} (${farm.farmer.email})` : "No farmer is linked to this farm."}</p>
-          {farm.can_share && <label className="check"><input type="checkbox" checked={farm.share_records} onChange={(e) => { const share_records = e.target.checked; act(() => save("", "PATCH", { share_records }), setError); }} /> Share this farm, its yields and soil tests with the sales team</label>}
+          {farm.can_share && <label className="check"><input type="checkbox" checked={farm.share_records} onChange={(e) => { const share_records = e.target.checked; act(() => save("", "PATCH", { share_records }), setError); }} /> Share this farm, its yields, soil tests and crop dates with the sales team</label>}
           {farm.private_records > 0 && <p className="note">{farm.private_records} record(s) are private to the farmer.</p>}
           {user.role === "admin" && <Field label="Link a farmer"><select value={farm.farmer?.id ?? ""} onChange={(e) => { const farmer_id = e.target.value || null; act(() => save("/farmer", "PUT", { farmer_id }), setError); }}>
             <option value="">None</option>{farmers.data?.filter((u) => u.role === "farmer").map((u) => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}</select></Field>}

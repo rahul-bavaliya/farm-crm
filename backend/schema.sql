@@ -129,3 +129,52 @@ CREATE TABLE IF NOT EXISTS soil_tests (
   entered_by_staff boolean NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Answers many fields share: climate per weather cell, nearby crops, prices per country or province.
+CREATE TABLE IF NOT EXISTS shared_facts (
+  key text PRIMARY KEY,
+  data jsonb NOT NULL,
+  fetched_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS crop_plans (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  farm_id uuid NOT NULL REFERENCES farms ON DELETE CASCADE,
+  year int NOT NULL,
+  crop text NOT NULL,
+  area double precision,
+  area_unit text,
+  seeded_on date,
+  harvested_on date,
+  note text,
+  entered_by uuid REFERENCES users ON DELETE SET NULL,
+  entered_by_staff boolean NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+-- What a crop sold for is private to whoever entered it, like contacts and notes.
+CREATE TABLE IF NOT EXISTS crop_sales (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  scope text NOT NULL,
+  farm_id uuid NOT NULL REFERENCES farms ON DELETE CASCADE,
+  crop text NOT NULL,
+  sold_on date NOT NULL,
+  quantity double precision NOT NULL,
+  unit text NOT NULL,
+  price double precision NOT NULL,
+  currency text NOT NULL,
+  buyer text,
+  created_by uuid REFERENCES users ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS deals (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  farm_id uuid REFERENCES farms ON DELETE CASCADE,
+  title text NOT NULL,
+  stage text NOT NULL DEFAULT 'new' CHECK (stage IN ('new','talking','quoted','won','lost')),
+  value double precision,
+  currency text NOT NULL DEFAULT 'USD',
+  close_on date,
+  owner_id uuid REFERENCES users ON DELETE SET NULL,
+  created_by uuid REFERENCES users ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  moved_at timestamptz NOT NULL DEFAULT now()
+);

@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 
 import db
 from auth import same_origin
-from routes import accounts, crm, farms
+from routes import accounts, business, crm, farms
 
 
 @asynccontextmanager
@@ -17,6 +17,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Farm CRM", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None,
               dependencies=[Depends(same_origin)])
 app.include_router(accounts.router)
+app.include_router(business.router)  # before the routes that match any table name
 app.include_router(farms.router)
 app.include_router(crm.router)
 
