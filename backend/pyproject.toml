@@ -1,0 +1,19 @@
+[project]
+name = "farm-crm-backend"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.168",
+  "httpx>=0.29",
+  "psycopg[binary,pool]>=3.3",
+  "pyproj>=3.8",
+  "shapely>=2.1",
+  "argon2-cffi>=25.1",
+]
+
+[dependency-groups]
+dev = ["pytest>=9", "uvicorn>=0.58"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

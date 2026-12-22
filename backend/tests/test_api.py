@@ -1,0 +1,114 @@
+from conftest import SQUARE
+
+CSV = "year,crop,yield,yield_unit,area,area_unit,source\n2024,Corn,200,bu/ac,80,ac,Combine monitor\n"
+
+
+def add_farm(client, name="Home quarter", **kw):
+    r = client.post("/api/farms/drawn", json={"name": name, "country": "US", "geometry": SQUARE, "method": "drawn", **kw})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def test_setup_runs_once_and_needs_the_key(client_for):
+    from fastapi.testclient import TestClient
+    from main import app
+    client_for("admin")
+    body = {"email": "x@example.com", "name": "X", "password": "long-enough-1"}
+    assert TestClient(app).post("/api/setup", json={**body, "setup_key": "nope"}).status_code == 403
+    assert TestClient(app).post("/api/setup", json={**body, "setup_key": "test-setup-key"}).status_code == 409
+
+
+def test_everything_needs_sign_in(client_for):
+    from fastapi.testclient import TestClient
+    from main import app
+    c = TestClient(app)
+    for path in ("farms", "users", "contacts", "tasks", "activities", "layers", "staff"):
+        assert c.get(f"/api/{path}").status_code == 401, path
+
+
+def test_writes_from_another_site_are_refused(client_for):
+    r = client_for("admin").post("/api/contacts", json={"name": "A"}, headers={"origin": "https://evil.example"})
+    assert r.status_code == 403
+
+
+def test_farmer_sees_only_own_farms(client_for):
+    admin, farmer = client_for("admin"), client_for("farmer")
+    staff_farm, own = add_farm(admin), add_farm(farmer)
+    assert [f["id"] for f in farmer.get("/api/farms").json()] == [own]
+    for path in ("", "/facts/crops", "/yields", "/analysis/rotation"):
+        assert farmer.get(f"/api/farms/{staff_farm}{path}").status_code == 404
+    assert farmer.get("/api/users").status_code == 403
+
+
+def test_farmer_records_reach_sales_only_when_shared(client_for):
+    admin, sales, farmer = client_for("admin"), client_for("sales"), client_for("farmer")
+    farm = add_farm(farmer)
+    assert farmer.post(f"/api/farms/{farm}/yields", json={"csv": CSV, "save": True}).json()["saved"] == 1
+    assert sales.get(f"/api/farms/{farm}").status_code == 404
+    assert sales.patch(f"/api/farms/{farm}", json={"share_records": True}).status_code == 404
+    assert admin.patch(f"/api/farms/{farm}", json={"share_records": True}).status_code == 403
+    assert farmer.patch(f"/api/farms/{farm}", json={"share_records": True}).status_code == 200
+    assert len(sales.get(f"/api/farms/{farm}/yields").json()) == 1
+
+
+def test_private_records_on_a_staff_farm_are_counted_but_hidden(client_for):
+    admin, sales, farmer = client_for("admin"), client_for("sales"), client_for("farmer")
+    farm = add_farm(admin)
+    farmer_id = next(u["id"] for u in admin.get("/api/users").json() if u["role"] == "farmer")
+    assert admin.put(f"/api/farms/{farm}/farmer", json={"farmer_id": farmer_id}).status_code == 200
+    farmer.post(f"/api/farms/{farm}/yields", json={"csv": CSV, "save": True})
+    assert sales.get(f"/api/farms/{farm}/yields").json() == []
+    assert sales.get(f"/api/farms/{farm}").json()["private_records"] == 1
+
+
+def test_crm_is_shared_by_staff_and_hidden_from_farmers(client_for):
+    admin, sales, farmer = client_for("admin"), client_for("sales"), client_for("farmer")
+    note = sales.post("/api/activities", json={"kind": "visit", "body": "Met at the yard", "happened_on": "2026-05-01"})
+    assert note.status_code == 200
+    assert len(admin.get("/api/activities").json()) == 1
+    assert farmer.get("/api/activities").json() == []
+    assert farmer.delete(f"/api/activities/{note.json()['id']}").status_code == 404
+    farmer.post("/api/tasks", json={"kind": "task", "title": "Order seed"})
+    assert admin.get("/api/tasks").json() == []
+
+
+def test_import_saves_nothing_when_a_row_is_wrong(client_for):
+    admin = client_for("admin")
+    farm = add_farm(admin)
+    r = admin.post(f"/api/farms/{farm}/yields", json={"csv": CSV + "2024,Corn,abc,bu/ac,,,x\n", "save": True}).json()
+    assert r["errors"] == [{"line": 3, "problem": "yield 'abc' is not a number"}] and "saved" not in r
+    assert admin.get(f"/api/farms/{farm}/yields").json() == []
+
+
+def test_unreachable_sources_show_as_errors_and_are_not_cached(client_for):
+    import db
+    admin = client_for("admin")
+    farm = add_farm(admin)
+    for kind in ("crops", "soil", "weather", "water"):
+        assert {s["status"] for s in admin.get(f"/api/farms/{farm}/facts/{kind}").json()} == {"error"}, kind
+    assert db.one("SELECT count(*) AS n FROM facts")["n"] == 0
+
+
+def test_bad_boundaries(client_for):
+    admin = client_for("admin")
+    bowtie = {"type": "Polygon", "coordinates": [[[-93, 42], [-92.99, 42.01], [-92.99, 42], [-93, 42.01], [-93, 42]]]}
+    europe = {"type": "Polygon", "coordinates": [[[10, 50], [10.1, 50], [10.1, 50.1], [10, 50]]]}
+    for g in (bowtie, europe, {"type": "Point", "coordinates": [1, 2]}, {"type": "Polygon"}):
+        r = admin.post("/api/farms/drawn", json={"name": "x", "country": "US", "geometry": g, "method": "drawn"})
+        assert r.status_code == 422, g
+
+
+def test_blocked_user_is_signed_out(client_for):
+    admin, sales = client_for("admin"), client_for("sales")
+    uid = next(u["id"] for u in admin.get("/api/users").json() if u["role"] == "sales")
+    assert admin.patch(f"/api/users/{uid}", json={"active": False}).status_code == 200
+    assert sales.get("/api/farms").status_code == 401
+
+
+def test_login_locks_after_ten_failures(client_for):
+    from fastapi.testclient import TestClient
+    from main import app
+    client_for("admin")
+    c = TestClient(app)
+    codes = [c.post("/api/login", json={"email": "admin@example.com", "password": "wrong"}).status_code for _ in range(11)]
+    assert codes == [401] * 10 + [429]
